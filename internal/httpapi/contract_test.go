@@ -32,7 +32,7 @@ func TestConcurrentCreateJobDifferentKeysOneConflict(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			status, _, body, err := postCreateJobRaw(server.Client(), server.URL, map[string]any{
-				"accountId": accountID, "destPath": "/downloads/race", "clientToken": key,
+				"accountId": accountID, "destPath": testDownload("/downloads/race"), "clientToken": key,
 			}, nil)
 			results <- result{status: status, body: body, err: err}
 		}()
@@ -65,7 +65,7 @@ func TestConcurrentCreateJobDifferentKeysOneConflict(t *testing.T) {
 	if len(jobs) != 1 {
 		t.Fatalf("jobs = %d, want one record", len(jobs))
 	}
-	if jobs[0].Dest != "/downloads/race" {
+	if jobs[0].Dest != testDownload("/downloads/race") {
 		t.Fatalf("dest = %q", jobs[0].Dest)
 	}
 	if jobs[0].IdempotencyKey == "" {
@@ -95,7 +95,7 @@ func TestPreflightSourceFolderErrorsAreBadRequests(t *testing.T) {
 				})
 			},
 			body: func(accountID string) map[string]any {
-				return map[string]any{"accountId": accountID, "sourcePath": "Пропавшая", "destPath": "/downloads/x"}
+				return map[string]any{"accountId": accountID, "sourcePath": "Пропавшая", "destPath": testDownload("/downloads/x")}
 			},
 			field:   "sourcePath",
 			missing: "Пропавшая",
@@ -106,7 +106,7 @@ func TestPreflightSourceFolderErrorsAreBadRequests(t *testing.T) {
 				engine.setStat("Файл.txt", map[string]any{"IsDir": false})
 			},
 			body: func(accountID string) map[string]any {
-				return map[string]any{"accountId": accountID, "sourcePath": "Файл.txt", "destPath": "/downloads/x"}
+				return map[string]any{"accountId": accountID, "sourcePath": "Файл.txt", "destPath": testDownload("/downloads/x")}
 			},
 			field:   "sourcePath",
 			missing: "Файл.txt",
@@ -119,7 +119,7 @@ func TestPreflightSourceFolderErrorsAreBadRequests(t *testing.T) {
 			},
 			body: func(accountID string) map[string]any {
 				return map[string]any{
-					"accountId": accountID, "sourcePaths": []string{"Есть", "Пропавшая"}, "destPath": "/downloads/x",
+					"accountId": accountID, "sourcePaths": []string{"Есть", "Пропавшая"}, "destPath": testDownload("/downloads/x"),
 				}
 			},
 			field:   "sourcePaths",
@@ -246,6 +246,11 @@ func TestCreateAccountRejectsLocalHostsAndEnforcesLengths(t *testing.T) {
 		urlPrefix := "https://webdav.yandex.ru/"
 		maxURL := urlPrefix + strings.Repeat("a", maxValidateURLLen-len(urlPrefix))
 		longURL := urlPrefix + strings.Repeat("a", maxValidateURLLen-len(urlPrefix)+1)
+		tokenOfLength := func(n int) string {
+			prefix := `{"access_token":"`
+			suffix := `","refresh_token":"rt"}`
+			return prefix + strings.Repeat("a", n-len(prefix)-len(suffix)) + suffix
+		}
 		cases := []struct {
 			name     string
 			body     map[string]any
@@ -260,22 +265,22 @@ func TestCreateAccountRejectsLocalHostsAndEnforcesLengths(t *testing.T) {
 			{"password at the limit", webdav(validURL, "u", strings.Repeat("p", maxValidatePasswordLen)), http.StatusCreated, "", ""},
 			{"password one over the limit", webdav(validURL, "u", strings.Repeat("p", maxValidatePasswordLen+1)), http.StatusBadRequest, "password", "слишком длинный"},
 			{"token at the limit",
-				map[string]any{"provider": "yandex-token", "token": strings.Repeat("a", maxValidateTokenLen)},
+				map[string]any{"provider": "yandex-token", "token": tokenOfLength(maxValidateTokenLen)},
 				http.StatusCreated, "", ""},
 			{"token one over the limit",
-				map[string]any{"provider": "yandex-token", "token": strings.Repeat("a", maxValidateTokenLen+1)},
+				map[string]any{"provider": "yandex-token", "token": tokenOfLength(maxValidateTokenLen + 1)},
 				http.StatusBadRequest, "token", "слишком длинный"},
 			{"client id at the limit",
-				map[string]any{"provider": "yandex-token", "token": `{"access_token":"x"}`, "clientId": strings.Repeat("c", maxValidateUserLen)},
+				map[string]any{"provider": "yandex-token", "token": validTokenJSON, "clientId": strings.Repeat("c", maxValidateUserLen)},
 				http.StatusCreated, "", ""},
 			{"client id one over the limit",
-				map[string]any{"provider": "yandex-token", "token": `{"access_token":"x"}`, "clientId": strings.Repeat("c", maxValidateUserLen+1)},
+				map[string]any{"provider": "yandex-token", "token": validTokenJSON, "clientId": strings.Repeat("c", maxValidateUserLen+1)},
 				http.StatusBadRequest, "clientId", "слишком длинный"},
 			{"client secret at the limit",
-				map[string]any{"provider": "yandex-token", "token": `{"access_token":"x"}`, "clientSecret": strings.Repeat("s", maxValidateUserLen)},
+				map[string]any{"provider": "yandex-token", "token": validTokenJSON, "clientSecret": strings.Repeat("s", maxValidateUserLen)},
 				http.StatusCreated, "", ""},
 			{"client secret one over the limit",
-				map[string]any{"provider": "yandex-token", "token": `{"access_token":"x"}`, "clientSecret": strings.Repeat("s", maxValidateUserLen+1)},
+				map[string]any{"provider": "yandex-token", "token": validTokenJSON, "clientSecret": strings.Repeat("s", maxValidateUserLen+1)},
 				http.StatusBadRequest, "clientSecret", "слишком длинный"},
 		}
 		for _, tc := range cases {
@@ -336,7 +341,7 @@ func TestCreateJobClientTokenKeyBoundaries(t *testing.T) {
 			server, st, engine := newTestServer(t)
 			accountID := createTestAccount(t, server)
 			body := map[string]any{
-				"accountId": accountID, "destPath": "/downloads/token-boundary", "clientToken": tc.key,
+				"accountId": accountID, "destPath": testDownload("/downloads/token-boundary"), "clientToken": tc.key,
 			}
 
 			resp, answer := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs", body)
@@ -381,7 +386,7 @@ func TestCreateJobValidHeaderWinsOverInvalidClientToken(t *testing.T) {
 	server, st, engine := newTestServer(t)
 	accountID := createTestAccount(t, server)
 	body := map[string]any{
-		"accountId": accountID, "destPath": "/downloads/priority", "clientToken": "bad key 1",
+		"accountId": accountID, "destPath": testDownload("/downloads/priority"), "clientToken": "bad key 1",
 	}
 
 	status, header, first := postCreateJob(t, server.Client(), server.URL, body, idempotencyHeader("header-key-1"))
@@ -415,8 +420,8 @@ func TestCreateJobConflictNamesKeyField(t *testing.T) {
 		second string
 		field  string
 	}{
-		{"header key", true, "/downloads/header-a", "/downloads/header-b", "Idempotency-Key"},
-		{"client token", false, "/downloads/token-a", "/downloads/token-b", "clientToken"},
+		{"header key", true, testDownload("/downloads/header-a"), testDownload("/downloads/header-b"), "Idempotency-Key"},
+		{"client token", false, testDownload("/downloads/token-a"), testDownload("/downloads/token-b"), "clientToken"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -463,7 +468,7 @@ func TestFailedLaunchRetrySucceedsAfterEngineRecovers(t *testing.T) {
 	accountID := createTestAccount(t, server)
 	engine.setError("sync/copy", errors.New("engine refused the transfer"))
 	body := map[string]any{
-		"accountId": accountID, "sourcePath": "Фото", "destPath": "/downloads/retry", "mode": "copy",
+		"accountId": accountID, "sourcePath": "Фото", "destPath": testDownload("/downloads/retry"), "mode": "copy",
 	}
 
 	for attempt := 1; attempt <= 2; attempt++ {

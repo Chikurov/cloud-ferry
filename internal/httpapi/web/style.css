@@ -896,7 +896,17 @@ ul, dl, dd { margin: 0; padding: 0; }
 /* Яндекс-вход — основной способ: занимает всю строку над двумя запасными. */
 .method-option--primary { grid-column: 1 / -1; }
 /* Вход через Яндекс: панель с кодом подтверждения. */
+.setup-lead {
+  margin: 0 auto 14px;
+  max-width: 46ch;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: 20px;
+  text-align: center;
+}
+.setup-other-link { justify-self: start; margin-top: 2px; }
 .yandex-intro { display: grid; gap: 12px; justify-items: start; }
+.yandex-intro .control { width: 100%; }
 .yandex-panel {
   display: grid;
   gap: 12px;
@@ -909,6 +919,22 @@ ul, dl, dd { margin: 0; padding: 0; }
 .yandex-panel--error {
   border-color: var(--amber-border);
   background: var(--amber-tint);
+}
+.yandex-qr {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  padding: 10px;
+  border-radius: var(--r-control);
+  background: #fff;
+}
+.yandex-qr[hidden] { display: none; }
+.yandex-qr svg { display: block; width: min(188px, 100%); height: auto; }
+.yandex-qr-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: 18px;
 }
 .yandex-code {
   margin: 0;

@@ -244,14 +244,10 @@ func TestValidateDestRejectsUnsafePaths(t *testing.T) {
 	}
 }
 
-func TestValidateDestAllowsUnmountedRoot(t *testing.T) {
+func TestValidateDestRejectsUnmountedRoot(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "not-mounted")
-	cleaned, err := ValidateDest([]string{missing}, filepath.Join(missing, "x"))
-	if err != nil {
-		t.Fatalf("validate: %v", err)
-	}
-	if cleaned != filepath.Join(missing, "x") {
-		t.Fatalf("cleaned = %q", cleaned)
+	if _, err := ValidateDest([]string{missing}, filepath.Join(missing, "x")); !errors.Is(err, ErrRootUnavailable) {
+		t.Fatalf("got %v, want ErrRootUnavailable", err)
 	}
 }
 

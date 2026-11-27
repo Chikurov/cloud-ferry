@@ -169,6 +169,28 @@ func TestSystemRootsReportTotal(t *testing.T) {
 	}
 }
 
+func TestSystemSkipsMissingRoot(t *testing.T) {
+	root := t.TempDir()
+	missing := filepath.Join(root, "missing-root")
+	_, server, _ := newRootedServer(t, []string{root, missing}, root)
+
+	resp, body := getJSON(t, server, "/api/system")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, body = %v", resp.StatusCode, body)
+	}
+	roots, _ := body["roots"].([]any)
+	if len(roots) != 1 {
+		t.Fatalf("roots = %v, want the missing root omitted", body["roots"])
+	}
+	info, _ := roots[0].(map[string]any)
+	if info["path"] != root {
+		t.Fatalf("root path = %v, want %q", info["path"], root)
+	}
+	if _, ok := info["free"]; !ok {
+		t.Fatalf("existing root has no free space: %v", info)
+	}
+}
+
 func TestSystemCloudEmptyWithoutAccounts(t *testing.T) {
 	root := t.TempDir()
 	_, server, _ := newRootedServer(t, []string{root}, root)

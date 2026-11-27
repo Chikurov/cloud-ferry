@@ -59,7 +59,7 @@ test:
 	GOCACHE=$(GOCACHE) GOMODCACHE=$(GOMODCACHE) go test -race -count=1 ./...
 
 build:
-	GOCACHE=$(GOCACHE) GOMODCACHE=$(GOMODCACHE) go build -o bin/cloudferry ./cmd/cloudferry
+	GOCACHE=$(GOCACHE) GOMODCACHE=$(GOMODCACHE) go build -ldflags "-X main.version=$(TAG)" -o bin/cloudferry ./cmd/cloudferry
 
 run: build
 	DATA_DIR=./.devdata \
@@ -67,7 +67,10 @@ run: build
 	RCLONE_CONFIG=./.devdata/rclone.conf \
 	SPAWN_RCLONE=true \
 	LISTEN_ADDR=127.0.0.1:3000 \
-	DOWNLOADS_DIR=./.devdata/downloads \
+	DOWNLOADS_DIR=$(CURDIR)/.devdata/downloads \
+	CF_CREATE_MISSING_ROOTS=true \
+	CF_BASIC_USER=dev \
+	CF_BASIC_PASS=dev \
 	./bin/cloudferry
 
 # Local image for smoke-testing on the build machine (host architecture only:
@@ -195,6 +198,8 @@ check-version:
 	@grep -Fq "$(RCLONE_IMAGE)" $(COMPOSE) || { echo "error: $(COMPOSE) rclone image is not pinned" >&2; exit 1; }
 	@grep -Fq "$(RCLONE_IMAGE)" $(STANDALONE_COMPOSE) || { echo "error: $(STANDALONE_COMPOSE) rclone image is not pinned" >&2; exit 1; }
 	@grep -Eq '^ARG VERSION$$' $(DOCKERFILE) || { echo "error: $(DOCKERFILE) must declare ARG VERSION without a default value" >&2; exit 1; }
+	@grep -Fq -- '-X main.version=$$VERSION' $(DOCKERFILE) || { echo "error: $(DOCKERFILE) must inject VERSION into main.version with -ldflags" >&2; exit 1; }
+	@grep -Fq -- '-X main.version=$$(TAG)' Makefile || { echo "error: Makefile build must inject TAG into main.version with -ldflags" >&2; exit 1; }
 	@grep -Fq "github.com/$(OWNER)/cloud-ferry" $(MANIFEST) || { echo "error: $(MANIFEST) URLs do not use owner $(OWNER); run make set-owner OWNER=$(OWNER)" >&2; exit 1; }
 	@grep -Fq "raw.githubusercontent.com/$(OWNER)/cloud-ferry" $(MANIFEST) || { echo "error: $(MANIFEST) icon URL does not use owner $(OWNER)" >&2; exit 1; }
 	@grep -Fq "github.com/$(OWNER)/cloud-ferry" $(DOCKERFILE) || { echo "error: $(DOCKERFILE) labels do not use owner $(OWNER)" >&2; exit 1; }

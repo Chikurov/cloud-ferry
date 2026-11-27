@@ -11,8 +11,9 @@ ARG TARGETARCH
 
 # Release version, without the leading v (0.3.2). Required: an image must never
 # claim a version that no tag owns. `.git` is not in the build context, so the
-# Dockerfile cannot read the tag itself — the Makefile and CI pass VERSION, and
-# the build fails loudly when it is missing.
+# Dockerfile cannot read the tag itself — the Makefile and CI pass VERSION, the
+# build below injects it into main.version, and the build fails loudly when it
+# is missing.
 ARG VERSION
 
 RUN printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { \
@@ -33,7 +34,7 @@ COPY cmd ./cmd
 COPY internal ./internal
 
 RUN GOOS=$TARGETOS GOARCH=$TARGETARCH \
-    go build -trimpath -ldflags="-s -w" -o /out/cloudferry ./cmd/cloudferry
+    go build -trimpath -ldflags="-s -w -X main.version=$VERSION" -o /out/cloudferry ./cmd/cloudferry
 
 # The runtime stays on the official rclone image: it brings CA certificates,
 # tzdata and fuse3, and is pinned to the multi-arch manifest-list digest of

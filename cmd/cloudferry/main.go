@@ -24,7 +24,10 @@ import (
 	"cloudferry/internal/store"
 )
 
-const version = "0.3.1"
+// version is a variable, not a constant, so release builds can set it with
+// -ldflags "-X main.version=<tag>". "dev" marks a local build that did not go
+// through the release pipeline instead of claiming an old release version.
+var version = "dev"
 
 func main() {
 	listen := flag.String("listen", envOr("LISTEN_ADDR", "0.0.0.0:3000"), "HTTP listen address")
@@ -34,6 +37,7 @@ func main() {
 	rcPass := flag.String("rc-pass", os.Getenv("RC_PASS"), "rclone rc basic auth password")
 	downloads := flag.String("downloads", envOr("DOWNLOADS_DIR", "/downloads"), "default destination folder")
 	destRoots := flag.String("dest-roots", envOr("DEST_ROOTS", ""), "comma separated allowed destination roots (default: downloads)")
+	createMissingRoots := flag.Bool("create-missing-roots", envBool("CF_CREATE_MISSING_ROOTS"), "create missing DOWNLOADS_DIR and DEST_ROOTS entries (default: fail closed)")
 	spawn := flag.Bool("spawn-rclone", os.Getenv("SPAWN_RCLONE") == "true", "start rclone rcd as a child process")
 	configPath := flag.String("rclone-config", envOr("RCLONE_CONFIG", "/config/rclone.conf"), "rclone config path (used with --spawn-rclone)")
 	basicUser := flag.String("basic-user", os.Getenv("CF_BASIC_USER"), "optional HTTP basic auth user")
@@ -51,33 +55,18 @@ func main() {
 	if *healthcheck {
 		os.Exit(runHealthcheck(healthcheckTarget(*listen), *basicUser, *basicPass))
 	}
+	if err := requireBasicAuth(*spawn, *basicUser, *basicPass); err != nil {
+		log.Fatalf("auth: %v", err)
+	}
 
 	logYandexAppCredentials(yandexClientID, yandexClientSecret)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	roots := []string{*downloads}
-	if trimmed := strings.TrimSpace(*destRoots); trimmed != "" {
-		roots = nil
-		for _, part := range strings.Split(trimmed, ",") {
-			p := strings.TrimSpace(part)
-			if p == "" {
-				continue
-			}
-			// An optional folderAccess slot that the user has not filled in yet
-			// leaves no mount behind; writing there would land in the container
-			// layer and be lost on restart.
-			if p != *downloads {
-				if info, err := os.Stat(p); err != nil || !info.IsDir() {
-					continue
-				}
-			}
-			roots = append(roots, p)
-		}
-	}
-	if len(roots) == 0 {
-		roots = []string{*downloads}
+	destinations, err := resolveDestinationRoots(*downloads, *destRoots, *createMissingRoots)
+	if err != nil {
+		log.Fatalf("roots: %v", err)
 	}
 
 	if *spawn {
@@ -112,8 +101,8 @@ func main() {
 		Store:     st,
 		Rclone:    client,
 		Jobs:      manager,
-		Downloads: *downloads,
-		DestRoots: roots,
+		Downloads: destinations.Downloads,
+		DestRoots: destinations.Roots,
 		Version:   version,
 		BasicUser: *basicUser,
 		BasicPass: *basicPass,
@@ -203,6 +192,22 @@ func spawnRclone(socket, configPath, user, pass string) (func(), error) {
 	}, nil
 }
 
+// requireBasicAuth stops a standalone process that would listen on the network
+// without a password. Umbrel is authenticated by app_proxy and does not set
+// CF_REQUIRE_BASIC or --spawn-rclone, so an empty pair stays allowed there.
+// One of the two values without the other is a misconfiguration in either mode.
+func requireBasicAuth(spawn bool, user, pass string) error {
+	user = strings.TrimSpace(user)
+	standalone := spawn || os.Getenv("CF_REQUIRE_BASIC") == "true"
+	if standalone && (user == "" || pass == "") {
+		return errors.New("standalone: задайте CF_BASIC_USER и CF_BASIC_PASS, иначе интерфейс открыт в сети")
+	}
+	if (user == "") != (pass == "") {
+		return errors.New("CF_BASIC_USER и CF_BASIC_PASS задаются вместе")
+	}
+	return nil
+}
+
 // logYandexAppCredentials reports whether the app's own Yandex OAuth app is
 // configured. Only the public client id is logged, never the secret.
 func logYandexAppCredentials(clientID, clientSecret string) {
@@ -244,4 +249,9 @@ func envInt(key string, fallback int) int {
 		return fallback
 	}
 	return n
+}
+
+func envBool(key string) bool {
+	v, err := strconv.ParseBool(strings.TrimSpace(os.Getenv(key)))
+	return err == nil && v
 }

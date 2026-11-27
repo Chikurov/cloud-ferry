@@ -17,7 +17,7 @@ func TestReviewFailedLaunchIsRetriedWithSameKey(t *testing.T) {
 	accountID := createTestAccount(t, server)
 	engine.setError("sync/copy", errors.New("engine refused the transfer"))
 	body := map[string]any{
-		"accountId": accountID, "sourcePath": "Фото", "destPath": "/downloads/retry", "mode": "copy",
+		"accountId": accountID, "sourcePath": "Фото", "destPath": testDownload("/downloads/retry"), "mode": "copy",
 	}
 
 	status, header, first := postCreateJob(t, server.Client(), server.URL, body, idempotencyHeader("retry-key-1"))
@@ -157,12 +157,12 @@ func TestReviewPreflightMissingFolderIsBadRequest(t *testing.T) {
 	}{
 		{
 			"legacy single folder",
-			map[string]any{"accountId": accountID, "sourcePath": "Пропавшая", "destPath": "/downloads/x"},
+			map[string]any{"accountId": accountID, "sourcePath": "Пропавшая", "destPath": testDownload("/downloads/x")},
 			"sourcePath",
 		},
 		{
 			"folder list",
-			map[string]any{"accountId": accountID, "sourcePaths": []string{"Пропавшая"}, "destPath": "/downloads/y"},
+			map[string]any{"accountId": accountID, "sourcePaths": []string{"Пропавшая"}, "destPath": testDownload("/downloads/y")},
 			"sourcePaths",
 		},
 	}
@@ -214,7 +214,7 @@ func TestReviewCheckRejectsRunningAndRepeatedCheck(t *testing.T) {
 	server, st, engine := newTestServer(t)
 	if err := st.AddJob(store.Job{
 		ID: "running", Status: store.StatusRunning, Source: "cf_x:",
-		Dest: "/downloads/a", CreatedAt: time.Now().UTC(),
+		Dest: testDownload("/downloads/a"), CreatedAt: time.Now().UTC(),
 	}); err != nil {
 		t.Fatalf("add running job: %v", err)
 	}
@@ -229,7 +229,7 @@ func TestReviewCheckRejectsRunningAndRepeatedCheck(t *testing.T) {
 
 	if err := st.AddJob(store.Job{
 		ID: "done", Status: store.StatusDone, Source: "cf_x:",
-		Dest: "/downloads/b", CreatedAt: time.Now().UTC(),
+		Dest: testDownload("/downloads/b"), CreatedAt: time.Now().UTC(),
 	}); err != nil {
 		t.Fatalf("add done job: %v", err)
 	}
@@ -243,5 +243,40 @@ func TestReviewCheckRejectsRunningAndRepeatedCheck(t *testing.T) {
 	}
 	if calls := engine.count("operations/check"); calls != 1 {
 		t.Fatalf("operations/check calls = %d, want 1", calls)
+	}
+}
+
+func TestWholeDiskExclusionsReachEstimateAndTransfer(t *testing.T) {
+	server, _, engine := newTestServer(t)
+	body := map[string]any{
+		"accountId": createTestAccount(t, server), "destPath": testDownload("/downloads/filtered"),
+		"excludedFolders": []string{"Архив", "Архив/2025"},
+	}
+	for _, tc := range []struct {
+		path   string
+		method string
+		status int
+	}{
+		{"/api/preflight", "operations/size", http.StatusOK},
+		{"/api/jobs", "sync/copy", http.StatusCreated},
+	} {
+		resp, data := doJSON(t, server.Client(), http.MethodPost, server.URL+tc.path, body)
+		if resp.StatusCode != tc.status {
+			t.Fatalf("%s: %d %v", tc.path, resp.StatusCode, data)
+		}
+		call, ok := engine.find(tc.method)
+		if !ok {
+			t.Fatalf("missing %s", tc.method)
+		}
+		filter, _ := call.input["_filter"].(map[string]any)
+		rules, _ := filter["ExcludeRule"].([]string)
+		if len(rules) != 1 || rules[0] != "/Архив/**" {
+			t.Fatalf("%s exclusion rules = %#v", tc.method, filter)
+		}
+	}
+	body["sourceFiles"] = []string{"заметки.txt"}
+	resp, data := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/preflight", body)
+	if resp.StatusCode != http.StatusBadRequest || data["field"] != "excludedFolders" {
+		t.Fatalf("mixed source = %d %v", resp.StatusCode, data)
 	}
 }

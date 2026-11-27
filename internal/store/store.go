@@ -4,12 +4,14 @@
 package store
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"sync"
 	"time"
@@ -92,16 +94,28 @@ type Job struct {
 	// SourceFiles lists individual cloud files the user picked, relative to
 	// the cloud root and normalised. Together with SourcePaths it makes Source
 	// "<remote>:"; the selected files keep their structure inside Dest.
-	SourceFiles []string `json:"sourceFiles,omitempty"`
-	Dest        string   `json:"dest"`
-	Mode        string   `json:"mode"`
-	Status      string   `json:"status"`
-	Group       string   `json:"group"`
-	RcloneJobID int64    `json:"rcloneJobId"`
-	ExecuteID   string   `json:"executeId,omitempty"`
-	Error       string   `json:"error,omitempty"`
-	ErrorTitle  string   `json:"errorTitle,omitempty"`
-	ErrorAdvice string   `json:"errorAdvice,omitempty"`
+	SourceFiles     []string `json:"sourceFiles,omitempty"`
+	ExcludedFolders []string `json:"excludedFolders,omitempty"`
+	Dest            string   `json:"dest"`
+	InitialDest     string   `json:"initialDest,omitempty"`
+	Mode            string   `json:"mode"`
+	Status          string   `json:"status"`
+	Group           string   `json:"group"`
+	RcloneJobID     int64    `json:"rcloneJobId"`
+	ExecuteID       string   `json:"executeId,omitempty"`
+	// LaunchUncertain marks an attempt whose engine call was never confirmed:
+	// rclone may have accepted sync/copy even though no job id was recorded.
+	// While it is set, the record may stand for a live engine job, so a new
+	// transfer into the same destination must not start. Older state files do
+	// not carry the field and read it as false.
+	LaunchUncertain bool   `json:"launchUncertain,omitempty"`
+	Error           string `json:"error,omitempty"`
+	ErrorTitle      string `json:"errorTitle,omitempty"`
+	ErrorAdvice     string `json:"errorAdvice,omitempty"`
+	// ErrorDetail keeps the technical engine reason for logs and local
+	// diagnostics. It is never serialised: the API must expose only the short
+	// user-facing phrase above.
+	ErrorDetail string `json:"-"`
 	// BytesBase is how much this job had already transferred when the current
 	// attempt was resumed. rclone counts the stats of one engine job, so a
 	// resumed attempt reports only the remainder; BytesBase keeps the stored
@@ -136,25 +150,31 @@ func Open(dir string) (*Store, error) {
 		return nil, fmt.Errorf("create data dir: %w", err)
 	}
 	s := &Store{path: filepath.Join(dir, "state.json")}
-	if err := s.load(s.path); err == nil {
+	primaryErr := s.load(s.path)
+	if primaryErr == nil {
 		return s, nil
-	} else if !errors.Is(err, os.ErrNotExist) {
-		// A corrupt state must not brick the app: fall back to the previous
-		// good copy, then to an empty state.
-		log.Printf("store: state is unreadable (%v), trying backup", err)
-		if backupErr := s.load(s.path + ".bak"); backupErr == nil {
-			// Persist the recovered state right away, so the next start does
-			// not read the corrupt file again. saveLocked refuses to copy the
-			// unreadable primary file into the backup, so the good .bak stays
-			// intact.
-			if saveErr := s.saveLocked(s.st); saveErr != nil {
-				log.Printf("store: save recovered state: %v", saveErr)
-			}
+	}
+	if errors.Is(primaryErr, os.ErrNotExist) {
+		// A .bak proves the app had state before, so a missing primary is not
+		// an empty store: it may be the first sign of a lost data directory.
+		if _, statErr := os.Stat(s.path + ".bak"); errors.Is(statErr, os.ErrNotExist) {
 			return s, nil
 		}
-		log.Printf("store: backup is unreadable too, starting empty")
+	}
+	// A corrupt state must not brick the app: fall back to the previous good
+	// copy, then to an empty state.
+	log.Printf("store: state is unreadable (%v), trying backup", primaryErr)
+	backupErr := s.load(s.path + ".bak")
+	if backupErr != nil {
+		log.Printf("store: backup is unreadable too (%v), starting empty", backupErr)
 		s.st = state{}
 		return s, nil
+	}
+	// Persist the recovered state right away, so the next start does not read
+	// the corrupt file again. The backup is not refreshed from the primary: it
+	// is exactly the file that failed to load.
+	if saveErr := s.saveLocked(s.st, false); saveErr != nil {
+		log.Printf("store: save recovered state: %v", saveErr)
 	}
 	return s, nil
 }
@@ -164,10 +184,38 @@ func (s *Store) load(path string) error {
 	if err != nil {
 		return err
 	}
-	if len(raw) == 0 {
-		return nil
+	next, err := decodeState(raw)
+	if err != nil {
+		return fmt.Errorf("parse %s: %w", path, err)
 	}
-	return json.Unmarshal(raw, &s.st)
+	// The live state is replaced only after the whole file parsed: a failed
+	// decode must not leave records half-applied in memory.
+	s.st = next
+	return nil
+}
+
+// decodeState parses a state file into a fresh value. A file is accepted only
+// when it is a JSON object carrying at least one known top-level field. An
+// empty file, "null" or "{}" is a truncated or zeroed write, not an empty
+// store, so it must not be trusted as the current state.
+func decodeState(raw []byte) (state, error) {
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return state{}, errors.New("state file is empty")
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return state{}, err
+	}
+	_, hasAccounts := fields["accounts"]
+	_, hasJobs := fields["jobs"]
+	if !hasAccounts && !hasJobs {
+		return state{}, errors.New("state file has no accounts or jobs field")
+	}
+	var st state
+	if err := json.Unmarshal(raw, &st); err != nil {
+		return state{}, err
+	}
+	return st, nil
 }
 
 // Snapshot returns a copy of the whole state. Slices and pointers are copied
@@ -191,6 +239,7 @@ func cloneJob(j Job) Job {
 	if j.SourcePaths != nil {
 		j.SourcePaths = append([]string(nil), j.SourcePaths...)
 	}
+	j.ExcludedFolders = append([]string(nil), j.ExcludedFolders...)
 	if j.SourceFiles != nil {
 		j.SourceFiles = append([]string(nil), j.SourceFiles...)
 	}
@@ -232,7 +281,7 @@ func (s *Store) AddAccount(a Account) error {
 	copy(accounts, s.st.Accounts)
 	accounts[len(s.st.Accounts)] = a
 	next := state{Accounts: accounts, Jobs: s.st.Jobs}
-	if err := s.saveLocked(next); err != nil {
+	if err := s.saveLocked(next, true); err != nil {
 		return err
 	}
 	s.st = next
@@ -257,7 +306,7 @@ func (s *Store) UpdateAccount(id string, fn func(*Account) bool) error {
 		copy(accounts, s.st.Accounts)
 		accounts[i] = updated
 		next := state{Accounts: accounts, Jobs: s.st.Jobs}
-		if err := s.saveLocked(next); err != nil {
+		if err := s.saveLocked(next, true); err != nil {
 			return err
 		}
 		s.st = next
@@ -279,7 +328,7 @@ func (s *Store) DeleteAccount(id string) (bool, error) {
 		accounts = append(accounts, s.st.Accounts[:i]...)
 		accounts = append(accounts, s.st.Accounts[i+1:]...)
 		next := state{Accounts: accounts, Jobs: s.st.Jobs}
-		if err := s.saveLocked(next); err != nil {
+		if err := s.saveLocked(next, true); err != nil {
 			return true, err
 		}
 		s.st = next
@@ -298,7 +347,7 @@ func (s *Store) AddJob(j Job) error {
 	jobs = append(jobs, j)
 	jobs = pruneJobs(jobs)
 	next := state{Accounts: s.st.Accounts, Jobs: jobs}
-	if err := s.saveLocked(next); err != nil {
+	if err := s.saveLocked(next, true); err != nil {
 		return err
 	}
 	s.st = next
@@ -330,6 +379,11 @@ func pruneJobs(jobs []Job) []Job {
 	for _, job := range jobs {
 		switch {
 		case job.Status == StatusRunning || job.Status == StatusQueued || job.Status == StatusVerifying:
+			active = append(active, job)
+		case job.LaunchUncertain:
+			// The engine job behind this record may still be alive even though
+			// the status looks terminal. Evicting it would drop the only
+			// marker that blocks a second writer into the destination.
 			active = append(active, job)
 		case job.IdempotencyKey != "" && now.Sub(job.CreatedAt) <= IdempotencyWindow:
 			protected = append(protected, job)
@@ -385,7 +439,10 @@ func (s *Store) UpdateJob(id string, fn func(*Job) bool) error {
 		copy(jobs, s.st.Jobs)
 		jobs[i] = updated
 		next := state{Accounts: s.st.Accounts, Jobs: jobs}
-		if err := s.saveLocked(next); err != nil {
+		// A stats poll changes only the progress counters. Refreshing .bak on
+		// that path would add a second fsync under the store mutex every couple
+		// of seconds, so it is skipped when nothing but stats changed.
+		if err := s.saveLocked(next, !sameExceptStats(s.st.Jobs[i], updated)); err != nil {
 			return err
 		}
 		s.st = next
@@ -395,39 +452,22 @@ func (s *Store) UpdateJob(id string, fn func(*Job) bool) error {
 }
 
 // saveLocked persists st atomically. The caller commits st to memory only when
-// this returns nil.
-func (s *Store) saveLocked(st state) error {
+// this returns nil. backupPrev copies the current primary file to .bak before
+// replacing it; stats-only writes pass false (see UpdateJob).
+func (s *Store) saveLocked(st state, backupPrev bool) error {
 	payload, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return fmt.Errorf("marshal state: %w", err)
 	}
-	tmp := s.path + ".tmp"
-	file, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
-	if err != nil {
-		return fmt.Errorf("write state: %w", err)
-	}
-	if _, err := file.Write(payload); err != nil {
-		file.Close()
-		os.Remove(tmp)
-		return fmt.Errorf("write state: %w", err)
-	}
-	if err := file.Sync(); err != nil {
-		file.Close()
-		os.Remove(tmp)
-		return fmt.Errorf("sync state: %w", err)
-	}
-	if err := file.Close(); err != nil {
-		os.Remove(tmp)
-		return fmt.Errorf("close state: %w", err)
-	}
-	if _, err := os.Stat(s.path); err == nil {
-		if err := backupFile(s.path, s.path+".bak"); err != nil {
-			log.Printf("store: backup: %v", err)
+	if backupPrev {
+		if _, err := os.Stat(s.path); err == nil {
+			if err := backupFile(s.path, s.path+".bak"); err != nil {
+				log.Printf("store: backup: %v", err)
+			}
 		}
 	}
-	if err := os.Rename(tmp, s.path); err != nil {
-		os.Remove(tmp)
-		return fmt.Errorf("replace state: %w", err)
+	if err := writeFileAtomic(s.path, payload); err != nil {
+		return fmt.Errorf("write state: %w", err)
 	}
 	if dir, err := os.Open(filepath.Dir(s.path)); err == nil {
 		_ = dir.Sync()
@@ -436,16 +476,58 @@ func (s *Store) saveLocked(st state) error {
 	return nil
 }
 
-// backupFile keeps a copy of the current state, but only when it is readable
-// JSON. After recovery the primary file is corrupt; copying it would destroy
-// the last good backup.
+// sameExceptStats reports whether updated differs from before only in Stats, or
+// not at all. Such saves keep the backup as is: stats polls run every couple of
+// seconds and .bak only needs to preserve accounts and job history.
+func sameExceptStats(before, after Job) bool {
+	before.Stats = Stats{}
+	after.Stats = Stats{}
+	return reflect.DeepEqual(before, after)
+}
+
+// backupFile keeps a copy of the current state, but only when it is a complete
+// state file. After a crash the primary may be empty or truncated; copying it
+// would destroy the last good backup.
 func backupFile(from, to string) error {
 	data, err := os.ReadFile(from)
 	if err != nil {
 		return err
 	}
-	if len(data) > 0 && !json.Valid(data) {
-		return errors.New("current state is unreadable, keeping the previous backup")
+	if _, err := decodeState(data); err != nil {
+		return fmt.Errorf("current state is unreadable, keeping the previous backup: %w", err)
 	}
-	return os.WriteFile(to, data, 0o600)
+	if err := writeFileAtomic(to, data); err != nil {
+		return fmt.Errorf("write backup: %w", err)
+	}
+	return nil
+}
+
+// writeFileAtomic replaces path with data through a temporary file in the same
+// directory. The data is fsynced before the rename, so a crash leaves either
+// the previous complete file or the new one, never a truncated copy.
+func writeFileAtomic(path string, data []byte) error {
+	tmp := path + ".tmp"
+	file, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := file.Write(data); err != nil {
+		file.Close()
+		os.Remove(tmp)
+		return err
+	}
+	if err := file.Sync(); err != nil {
+		file.Close()
+		os.Remove(tmp)
+		return err
+	}
+	if err := file.Close(); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
 }

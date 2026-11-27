@@ -52,7 +52,12 @@ services:
     image: rclone/rclone:1.76.0@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466
     restart: on-failure
     user: "1000:1000"
-    command: ["rcd"]
+    # rclone's rc server never removes a stale unix socket, and hooks/pre-start
+    # only runs on an app start: Docker can restart this container after a
+    # SIGKILL/OOM without any hook. Clear the socket here on every start and
+    # exec rclone so Docker's stop signals reach it directly.
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["rm -f /run/rclone/*.sock && exec rclone rcd"]
     environment:
       RCLONE_RC_ADDR: unix:///run/rclone/rclone.sock
       RCLONE_RC_USER: ${APP_CLOUDFERRY_RC_USER}
@@ -72,7 +77,7 @@ services:
       - ${UMBREL_ROOT}/data/storage/downloads:/downloads
     # An authenticated rc call proves the socket is served by a live rclone; a
     # stale socket file left by a crash would pass a bare `test -S` check.
-    # hooks/pre-start removes such files before this container starts.
+    # hooks/pre-start and the rclone command above remove such files.
     healthcheck:
       test: ["CMD-SHELL", "rclone rc --unix-socket /run/rclone/rclone.sock --user \"$$RCLONE_RC_USER\" --pass \"$$RCLONE_RC_PASS\" --no-output core/version"]
       interval: 30s

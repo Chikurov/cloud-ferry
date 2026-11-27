@@ -50,7 +50,7 @@ func TestCreateWebDAVAccountStoresLogin(t *testing.T) {
 func TestTokenAccountKeepsNameWithoutLogin(t *testing.T) {
 	server, st, _ := newTestServer(t)
 	resp, body := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/accounts", map[string]any{
-		"name": "Моё облако", "provider": "yandex-token", "token": `{"access_token":"x"}`,
+		"name": "Моё облако", "provider": "yandex-token", "token": validTokenJSON,
 	})
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("status = %d, body = %v", resp.StatusCode, body)
@@ -140,7 +140,7 @@ func TestProbeReadsLoginFromRcloneConfig(t *testing.T) {
 func TestProbeUnknownUserIsNotGuessed(t *testing.T) {
 	server, st, engine := newTestServer(t)
 	_, created := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/accounts", map[string]any{
-		"name": "Яндекс Диск", "provider": "yandex-token", "token": `{"access_token":"x"}`,
+		"name": "Яндекс Диск", "provider": "yandex-token", "token": validTokenJSON,
 	})
 	accountID, _ := created["id"].(string)
 

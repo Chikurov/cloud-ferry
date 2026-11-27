@@ -25,6 +25,30 @@ import (
 	"cloudferry/internal/yandex"
 )
 
+// testDownloadsRoot is the real destination root behind the /downloads-looking
+// paths in tests. ValidateDest fails closed when a root is absent, so the suite
+// cannot use the production /downloads path unless it exists on the host.
+var testDownloadsRoot string
+
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "cloud-ferry-test-downloads-")
+	if err != nil {
+		panic("create test downloads root: " + err.Error())
+	}
+	testDownloadsRoot = dir
+	code := m.Run()
+	_ = os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+// testDownload maps a /downloads path from a test onto the real test root.
+func testDownload(p string) string {
+	if p == "/downloads" {
+		return testDownloadsRoot
+	}
+	return testDownloadsRoot + strings.TrimPrefix(p, "/downloads")
+}
+
 type recordedCall struct {
 	method string
 	input  map[string]any
@@ -164,7 +188,8 @@ func newTestServerWith(t *testing.T, configure func(*Config)) (*httptest.Server,
 		Store:     st,
 		Rclone:    engine,
 		Jobs:      manager,
-		Downloads: "/downloads",
+		Downloads: testDownloadsRoot,
+		DestRoots: []string{testDownloadsRoot},
 		Version:   "test",
 	}
 	if configure != nil {
@@ -304,7 +329,7 @@ func TestCreateAccountValidation(t *testing.T) {
 func TestProbe(t *testing.T) {
 	server, _, _ := newTestServer(t)
 	_, created := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/accounts", map[string]any{
-		"name": "Яндекс", "provider": "yandex-token", "token": `{"access_token":"x"}`,
+		"name": "Яндекс", "provider": "yandex-token", "token": validTokenJSON,
 	})
 	accountID, _ := created["id"].(string)
 	if accountID == "" {
@@ -324,7 +349,7 @@ func TestProbe(t *testing.T) {
 func TestCreateJobRejectsEscapeFromDestination(t *testing.T) {
 	server, _, _ := newTestServer(t)
 	_, created := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/accounts", map[string]any{
-		"name": "Яндекс", "provider": "yandex-token", "token": `{"access_token":"x"}`,
+		"name": "Яндекс", "provider": "yandex-token", "token": validTokenJSON,
 	})
 	accountID, _ := created["id"].(string)
 
@@ -340,14 +365,14 @@ func TestCreateJobRejectsEscapeFromDestination(t *testing.T) {
 func TestCreateJobAndWidget(t *testing.T) {
 	server, _, engine := newTestServer(t)
 	_, created := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/accounts", map[string]any{
-		"name": "Яндекс", "provider": "yandex-token", "token": `{"access_token":"x"}`,
+		"name": "Яндекс", "provider": "yandex-token", "token": validTokenJSON,
 	})
 	accountID, _ := created["id"].(string)
 
 	resp, body := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs", map[string]any{
 		"accountId":  accountID,
 		"sourcePath": "/фото",
-		"destPath":   "/downloads/yandex",
+		"destPath":   testDownload("/downloads/yandex"),
 		"mode":       "copy",
 	})
 	if resp.StatusCode != http.StatusCreated {
@@ -455,14 +480,14 @@ func TestYandexFinishCreatesAccount(t *testing.T) {
 func TestPreflight(t *testing.T) {
 	server, _, _ := newTestServer(t)
 	_, created := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/accounts", map[string]any{
-		"name": "Яндекс", "provider": "yandex-token", "token": `{"access_token":"x"}`,
+		"name": "Яндекс", "provider": "yandex-token", "token": validTokenJSON,
 	})
 	accountID, _ := created["id"].(string)
 
 	resp, body := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/preflight", map[string]any{
 		"accountId":  accountID,
 		"sourcePath": "фото",
-		"destPath":   "/downloads/yandex",
+		"destPath":   testDownload("/downloads/yandex"),
 	})
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d, body = %v", resp.StatusCode, body)
@@ -478,7 +503,7 @@ func TestPreflight(t *testing.T) {
 func TestProbeReportsListingWarning(t *testing.T) {
 	server, _, engine := newTestServer(t)
 	_, created := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/accounts", map[string]any{
-		"name": "Яндекс", "provider": "yandex-token", "token": `{"access_token":"x"}`,
+		"name": "Яндекс", "provider": "yandex-token", "token": validTokenJSON,
 	})
 	accountID, _ := created["id"].(string)
 	engine.errors = map[string]error{"operations/list": errors.New("410 Gone")}
@@ -492,35 +517,35 @@ func TestProbeReportsListingWarning(t *testing.T) {
 	}
 }
 
-func TestStopReturnsWarningWhenRcloneFails(t *testing.T) {
+func TestStopReturnsErrorWhenRcloneFails(t *testing.T) {
 	server, _, engine := newTestServer(t)
 	_, created := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/accounts", map[string]any{
-		"name": "Яндекс", "provider": "yandex-token", "token": `{"access_token":"x"}`,
+		"name": "Яндекс", "provider": "yandex-token", "token": validTokenJSON,
 	})
 	accountID, _ := created["id"].(string)
 	_, job := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs", map[string]any{
-		"accountId": accountID, "destPath": "/downloads/yandex",
+		"accountId": accountID, "destPath": testDownload("/downloads/yandex"),
 	})
 	jobID, _ := job["id"].(string)
 	engine.errors = map[string]error{"job/stop": errors.New("rclone is down")}
 
 	resp, body := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs/"+jobID+"/stop", nil)
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode != http.StatusBadGateway {
 		t.Fatalf("status = %d, body = %v", resp.StatusCode, body)
 	}
-	if warning, _ := body["warning"].(string); warning == "" {
-		t.Fatalf("expected warning, body = %v", body)
+	if warning, _ := body["error"].(string); warning == "" {
+		t.Fatalf("expected error, body = %v", body)
 	}
 }
 
 func TestCannotDeleteAccountWithRunningJob(t *testing.T) {
 	server, _, _ := newTestServer(t)
 	_, created := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/accounts", map[string]any{
-		"name": "Яндекс", "provider": "yandex-token", "token": `{"access_token":"x"}`,
+		"name": "Яндекс", "provider": "yandex-token", "token": validTokenJSON,
 	})
 	accountID, _ := created["id"].(string)
 	if resp, body := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs", map[string]any{
-		"accountId": accountID, "destPath": "/downloads/a",
+		"accountId": accountID, "destPath": testDownload("/downloads/a"),
 	}); resp.StatusCode != http.StatusCreated {
 		t.Fatalf("create job: %d %v", resp.StatusCode, body)
 	}
@@ -534,10 +559,10 @@ func TestCannotDeleteAccountWithRunningJob(t *testing.T) {
 func TestCannotStartTwoJobsIntoOneDestination(t *testing.T) {
 	server, _, _ := newTestServer(t)
 	_, created := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/accounts", map[string]any{
-		"name": "Яндекс", "provider": "yandex-token", "token": `{"access_token":"x"}`,
+		"name": "Яндекс", "provider": "yandex-token", "token": validTokenJSON,
 	})
 	accountID, _ := created["id"].(string)
-	payload := map[string]any{"accountId": accountID, "destPath": "/downloads/same"}
+	payload := map[string]any{"accountId": accountID, "destPath": testDownload("/downloads/same")}
 	if resp, body := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs", payload); resp.StatusCode != http.StatusCreated {
 		t.Fatalf("first job: %d %v", resp.StatusCode, body)
 	}
@@ -554,7 +579,7 @@ func TestSystemReportsFreeSpace(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d", resp.StatusCode)
 	}
-	if body["downloads"] != "/downloads" {
+	if body["downloads"] != testDownload("/downloads") {
 		t.Fatalf("downloads = %v", body["downloads"])
 	}
 	roots, _ := body["roots"].([]any)
@@ -570,12 +595,12 @@ func TestDestinationPathValidation(t *testing.T) {
 		source   string
 		expected int
 	}{
-		{"inside downloads", "/downloads/photo", "", http.StatusCreated},
-		{"downloads root", "/downloads", "", http.StatusCreated},
-		{"escape with dots", "/downloads/../etc", "", http.StatusBadRequest},
+		{"inside downloads", testDownload("/downloads/photo"), "", http.StatusCreated},
+		{"downloads root", testDownload("/downloads"), "", http.StatusCreated},
+		{"escape with dots", testDownload("/downloads/../etc"), "", http.StatusBadRequest},
 		{"relative path", "downloads/photo", "", http.StatusBadRequest},
 		{"outside root", "/etc/passwd", "", http.StatusBadRequest},
-		{"source traversal", "/downloads/photo", "../secret", http.StatusBadRequest},
+		{"source traversal", testDownload("/downloads/photo"), "../secret", http.StatusBadRequest},
 	}
 
 	for _, tc := range cases {
@@ -628,7 +653,7 @@ func TestAccountNameIsCapped(t *testing.T) {
 	server, _, _ := newTestServer(t)
 	long := strings.Repeat("Очень длинное название облака ", 5)
 	resp, body := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/accounts", map[string]any{
-		"name": long, "provider": "yandex-token", "token": `{"access_token":"x"}`,
+		"name": long, "provider": "yandex-token", "token": validTokenJSON,
 	})
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("status = %d, body = %v", resp.StatusCode, body)
@@ -709,11 +734,11 @@ func TestYandexFinishRejectsMalformedCode(t *testing.T) {
 func TestCreateJobUnknownModeReturns400(t *testing.T) {
 	server, _, _ := newTestServer(t)
 	_, created := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/accounts", map[string]any{
-		"name": "Яндекс", "provider": "yandex-token", "token": `{"access_token":"x"}`,
+		"name": "Яндекс", "provider": "yandex-token", "token": validTokenJSON,
 	})
 	accountID, _ := created["id"].(string)
 	resp, body := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs", map[string]any{
-		"accountId": accountID, "destPath": "/downloads/x", "mode": "move",
+		"accountId": accountID, "destPath": testDownload("/downloads/x"), "mode": "move",
 	})
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("status = %d, body = %v", resp.StatusCode, body)
@@ -723,22 +748,25 @@ func TestCreateJobUnknownModeReturns400(t *testing.T) {
 func TestSyncAtDownloadsRootRejected(t *testing.T) {
 	server, _, _ := newTestServer(t)
 	_, created := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/accounts", map[string]any{
-		"name": "Яндекс", "provider": "yandex-token", "token": `{"access_token":"x"}`,
+		"name": "Яндекс", "provider": "yandex-token", "token": validTokenJSON,
 	})
 	accountID, _ := created["id"].(string)
 
 	resp, body := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs", map[string]any{
-		"accountId": accountID, "destPath": "/downloads", "mode": "sync",
+		"accountId": accountID, "destPath": testDownload("/downloads"), "mode": "sync",
 	})
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("status = %d, body = %v", resp.StatusCode, body)
 	}
 
 	resp, body = doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs", map[string]any{
-		"accountId": accountID, "destPath": "/downloads/photo", "mode": "sync",
+		"accountId": accountID, "destPath": testDownload("/downloads/photo"), "mode": "sync",
 	})
-	if resp.StatusCode != http.StatusCreated {
+	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("subdir: status = %d, body = %v", resp.StatusCode, body)
+	}
+	if message, _ := body["error"].(string); !strings.Contains(message, "не удаляются") {
+		t.Fatalf("error = %q", message)
 	}
 }
 
@@ -760,11 +788,11 @@ func TestStopFinishedJobReturnsConflict(t *testing.T) {
 func TestResumeRunningJobReturnsConflict(t *testing.T) {
 	server, _, _ := newTestServer(t)
 	_, created := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/accounts", map[string]any{
-		"name": "Яндекс", "provider": "yandex-token", "token": `{"access_token":"x"}`,
+		"name": "Яндекс", "provider": "yandex-token", "token": validTokenJSON,
 	})
 	accountID, _ := created["id"].(string)
 	_, job := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs", map[string]any{
-		"accountId": accountID, "destPath": "/downloads/one",
+		"accountId": accountID, "destPath": testDownload("/downloads/one"),
 	})
 	jobID, _ := job["id"].(string)
 
@@ -777,7 +805,7 @@ func TestResumeRunningJobReturnsConflict(t *testing.T) {
 func TestConcurrentCreateJobSameDestOneConflict(t *testing.T) {
 	server, _, _ := newTestServer(t)
 	_, created := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/accounts", map[string]any{
-		"name": "Яндекс", "provider": "yandex-token", "token": `{"access_token":"x"}`,
+		"name": "Яндекс", "provider": "yandex-token", "token": validTokenJSON,
 	})
 	accountID, _ := created["id"].(string)
 
@@ -786,7 +814,7 @@ func TestConcurrentCreateJobSameDestOneConflict(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		go func() {
 			resp, _ := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs", map[string]any{
-				"accountId": accountID, "destPath": "/downloads/race",
+				"accountId": accountID, "destPath": testDownload("/downloads/race"),
 			})
 			results <- result{resp.StatusCode}
 		}()
@@ -872,7 +900,7 @@ func TestYandexTokenValidation(t *testing.T) {
 
 	resp, body := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/accounts", map[string]any{
 		"name": "Яндекс", "provider": "yandex-token",
-		"token": `{"access_token":"x"}`, "clientId": "cid", "clientSecret": "s",
+		"token": validTokenJSON, "clientId": "cid", "clientSecret": "s",
 	})
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("valid token status = %d, body = %v", resp.StatusCode, body)
@@ -924,10 +952,12 @@ func TestBasicAuthProtectsStandaloneInstall(t *testing.T) {
 // fakeYandex emulates Yandex's device flow and records the client credentials
 // of every request, so tests can prove which OAuth app the server used.
 type fakeYandex struct {
-	mu      sync.Mutex
-	device  []url.Values
-	token   []url.Values
-	pending int
+	mu            sync.Mutex
+	device        []url.Values
+	token         []url.Values
+	pending       int
+	tokenDelay    time.Duration
+	tokenFailures int
 }
 
 // newFakeYandex points the yandex package at a local fake. pending is how many
@@ -952,7 +982,24 @@ func newFakeYandex(t *testing.T, expiresIn, pending int) *fakeYandex {
 			if isPending {
 				fake.pending--
 			}
+			delay := fake.tokenDelay
+			fails := fake.tokenFailures > 0
+			if fails {
+				fake.tokenFailures--
+			}
 			fake.mu.Unlock()
+			if delay > 0 {
+				select {
+				case <-time.After(delay):
+				case <-r.Context().Done():
+					return
+				}
+			}
+			if fails {
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = w.Write([]byte(`{"error":"server_error","error_description":"try later"}`))
+				return
+			}
 			if isPending {
 				w.WriteHeader(http.StatusBadRequest)
 				_, _ = w.Write([]byte(`{"error":"authorization_pending","error_description":"pending"}`))
@@ -984,9 +1031,25 @@ func (f *fakeYandex) tokenForms() []url.Values {
 	return append([]url.Values(nil), f.token...)
 }
 
+func (f *fakeYandex) setTokenDelay(delay time.Duration) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.tokenDelay = delay
+}
+
+func (f *fakeYandex) failTokenPolls(n int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.tokenFailures = n
+}
+
 const (
 	testYandexClientID     = "server-client-id"
 	testYandexClientSecret = "server-client-secret"
+
+	// validTokenJSON is a complete rclone token. CF-08 rejects a bare access
+	// token, so tests that create a yandex-token account use this value.
+	validTokenJSON = `{"access_token":"at","expiry":"2030-01-01T00:00:00Z","refresh_token":"rt"}`
 )
 
 func withServerYandexCredentials(cfg *Config) {
@@ -1286,6 +1349,10 @@ func TestDeviceFlowConnectsAccount(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || body["status"] != "done" {
 		t.Fatalf("done: %d %v", resp.StatusCode, body)
 	}
+	firstAccount, _ := body["account"].(map[string]any)
+	if firstAccount == nil || firstAccount["id"] == nil {
+		t.Fatalf("done body has no account: %v", body)
+	}
 	if accounts := st.Accounts(); len(accounts) != 1 || accounts[0].Provider != "yandex-oauth" {
 		t.Fatalf("accounts = %+v", accounts)
 	}
@@ -1293,10 +1360,21 @@ func TestDeviceFlowConnectsAccount(t *testing.T) {
 		t.Fatal("config/create was not called")
 	}
 
-	// The flow is single-use.
-	resp, _ = doJSON(t, server.Client(), http.MethodGet, server.URL+"/api/oauth/yandex/device/"+flowID, nil)
-	if resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("reused flow status = %d", resp.StatusCode)
+	// The completed result is replayed: a lost response must not create a
+	// second account or ask Yandex for another token.
+	resp, body = doJSON(t, server.Client(), http.MethodGet, server.URL+"/api/oauth/yandex/device/"+flowID, nil)
+	if resp.StatusCode != http.StatusOK || body["status"] != "done" {
+		t.Fatalf("replayed flow: %d %v", resp.StatusCode, body)
+	}
+	replayedAccount, _ := body["account"].(map[string]any)
+	if replayedAccount["id"] != firstAccount["id"] {
+		t.Fatalf("replayed account = %v, want %v", replayedAccount, firstAccount)
+	}
+	if accounts := st.Accounts(); len(accounts) != 1 {
+		t.Fatalf("replay created a second account: %+v", accounts)
+	}
+	if got := len(fake.tokenForms()); got != 2 {
+		t.Fatalf("replay polled Yandex again: %d token requests", got)
 	}
 }
 
@@ -1315,7 +1393,7 @@ func TestCreateJobWithSourcePaths(t *testing.T) {
 	resp, body := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs", map[string]any{
 		"accountId":   accountID,
 		"sourcePaths": []string{"Документы", "Фотографии/2024"},
-		"destPath":    "/downloads/yandex",
+		"destPath":    testDownload("/downloads/yandex"),
 	})
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("status = %d, body = %v", resp.StatusCode, body)
@@ -1358,7 +1436,7 @@ func TestCreateJobSourcePathsNormalised(t *testing.T) {
 	resp, body := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs", map[string]any{
 		"accountId":   accountID,
 		"sourcePaths": []string{" B/", "A", "A/sub", "A", "/B/"},
-		"destPath":    "/downloads/norm",
+		"destPath":    testDownload("/downloads/norm"),
 	})
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("status = %d, body = %v", resp.StatusCode, body)
@@ -1377,7 +1455,7 @@ func TestCreateJobRejectsBothSourceFields(t *testing.T) {
 		"accountId":   accountID,
 		"sourcePath":  "Фото",
 		"sourcePaths": []string{"Документы"},
-		"destPath":    "/downloads/x",
+		"destPath":    testDownload("/downloads/x"),
 	})
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("status = %d, body = %v", resp.StatusCode, body)
@@ -1401,7 +1479,7 @@ func TestCreateJobSourcePathsLimit(t *testing.T) {
 	resp, body := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs", map[string]any{
 		"accountId":   accountID,
 		"sourcePaths": paths[:20],
-		"destPath":    "/downloads/limit-ok",
+		"destPath":    testDownload("/downloads/limit-ok"),
 	})
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("20 folders: status = %d, body = %v", resp.StatusCode, body)
@@ -1410,7 +1488,7 @@ func TestCreateJobSourcePathsLimit(t *testing.T) {
 	resp, body = doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs", map[string]any{
 		"accountId":   accountID,
 		"sourcePaths": paths[:21],
-		"destPath":    "/downloads/limit-too-many",
+		"destPath":    testDownload("/downloads/limit-too-many"),
 	})
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("21 folders: status = %d, body = %v", resp.StatusCode, body)
@@ -1443,7 +1521,7 @@ func TestCreateJobSourcePathsRejectsBadPaths(t *testing.T) {
 			resp, body := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs", map[string]any{
 				"accountId":   accountID,
 				"sourcePaths": tc.paths,
-				"destPath":    "/downloads/bad",
+				"destPath":    testDownload("/downloads/bad"),
 			})
 			if resp.StatusCode != http.StatusBadRequest {
 				t.Fatalf("status = %d, body = %v", resp.StatusCode, body)
@@ -1465,7 +1543,7 @@ func TestCreateJobEmptySourcePathsMeansWholeDisk(t *testing.T) {
 	resp, body := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs", map[string]any{
 		"accountId":   accountID,
 		"sourcePaths": []string{},
-		"destPath":    "/downloads/all",
+		"destPath":    testDownload("/downloads/all"),
 	})
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("status = %d, body = %v", resp.StatusCode, body)
@@ -1499,7 +1577,7 @@ func TestCreateJobWithSourceFiles(t *testing.T) {
 		"accountId":   accountID,
 		"sourcePaths": []string{"Фото"},
 		"sourceFiles": []string{"docs/b.md", "a.txt"},
-		"destPath":    "/downloads/files",
+		"destPath":    testDownload("/downloads/files"),
 	})
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("status = %d, body = %v", resp.StatusCode, body)
@@ -1552,7 +1630,7 @@ func TestCreateJobOnlyFiles(t *testing.T) {
 	resp, body := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs", map[string]any{
 		"accountId":   accountID,
 		"sourceFiles": []string{"a.txt", "b/c.md"},
-		"destPath":    "/downloads/only-files",
+		"destPath":    testDownload("/downloads/only-files"),
 	})
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("status = %d, body = %v", resp.StatusCode, body)
@@ -1591,7 +1669,7 @@ func TestCreateJobSourceFilesNormalised(t *testing.T) {
 	resp, body := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs", map[string]any{
 		"accountId":   accountID,
 		"sourceFiles": []string{" B/g.txt/", "A/f.txt", "A/f.txt"},
-		"destPath":    "/downloads/files-norm",
+		"destPath":    testDownload("/downloads/files-norm"),
 	})
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("status = %d, body = %v", resp.StatusCode, body)
@@ -1618,7 +1696,7 @@ func TestCreateJobSourceFilesLimit(t *testing.T) {
 	resp, body := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs", map[string]any{
 		"accountId":   accountID,
 		"sourceFiles": files[:100],
-		"destPath":    "/downloads/files-100",
+		"destPath":    testDownload("/downloads/files-100"),
 	})
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("100 files: status = %d, body = %v", resp.StatusCode, body)
@@ -1630,7 +1708,7 @@ func TestCreateJobSourceFilesLimit(t *testing.T) {
 	resp, body = doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs", map[string]any{
 		"accountId":   accountID,
 		"sourceFiles": withDup,
-		"destPath":    "/downloads/files-dedup",
+		"destPath":    testDownload("/downloads/files-dedup"),
 	})
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("duplicate at the limit: status = %d, body = %v", resp.StatusCode, body)
@@ -1640,7 +1718,7 @@ func TestCreateJobSourceFilesLimit(t *testing.T) {
 	resp, body = doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs", map[string]any{
 		"accountId":   accountID,
 		"sourceFiles": files,
-		"destPath":    "/downloads/files-101",
+		"destPath":    testDownload("/downloads/files-101"),
 	})
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("101 files: status = %d, body = %v", resp.StatusCode, body)
@@ -1677,7 +1755,7 @@ func TestCreateJobFoldersAndFilesAtLimits(t *testing.T) {
 		"accountId":   accountID,
 		"sourcePaths": folders,
 		"sourceFiles": files,
-		"destPath":    "/downloads/mixed-limits",
+		"destPath":    testDownload("/downloads/mixed-limits"),
 	})
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("status = %d, body = %v", resp.StatusCode, body)
@@ -1716,7 +1794,7 @@ func TestCreateJobSourceFilesRejectBadPaths(t *testing.T) {
 			resp, body := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs", map[string]any{
 				"accountId":   accountID,
 				"sourceFiles": tc.files,
-				"destPath":    "/downloads/bad-file",
+				"destPath":    testDownload("/downloads/bad-file"),
 			})
 			if resp.StatusCode != http.StatusBadRequest {
 				t.Fatalf("status = %d, body = %v", resp.StatusCode, body)
@@ -1739,7 +1817,7 @@ func TestCreateJobMissingFile(t *testing.T) {
 	resp, body := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs", map[string]any{
 		"accountId":   accountID,
 		"sourceFiles": []string{"gone.txt"},
-		"destPath":    "/downloads/missing-file",
+		"destPath":    testDownload("/downloads/missing-file"),
 	})
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("status = %d, body = %v", resp.StatusCode, body)
@@ -1767,7 +1845,7 @@ func TestCreateJobFolderInsteadOfFile(t *testing.T) {
 	resp, body := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs", map[string]any{
 		"accountId":   accountID,
 		"sourceFiles": []string{"Фото"},
-		"destPath":    "/downloads/folder-as-file",
+		"destPath":    testDownload("/downloads/folder-as-file"),
 	})
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("status = %d, body = %v", resp.StatusCode, body)
@@ -1792,7 +1870,7 @@ func TestCreateJobSourceFilesOutageIs502(t *testing.T) {
 	resp, body := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs", map[string]any{
 		"accountId":   accountID,
 		"sourceFiles": []string{"a.txt"},
-		"destPath":    "/downloads/file-outage",
+		"destPath":    testDownload("/downloads/file-outage"),
 	})
 	if resp.StatusCode != http.StatusBadGateway {
 		t.Fatalf("status = %d, body = %v", resp.StatusCode, body)
@@ -1809,18 +1887,15 @@ func TestCreateJobSyncWithFilesRejected(t *testing.T) {
 	resp, body := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs", map[string]any{
 		"accountId":   accountID,
 		"sourceFiles": []string{"a.txt"},
-		"destPath":    "/downloads/sync-files",
+		"destPath":    testDownload("/downloads/sync-files"),
 		"mode":        "sync",
 	})
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("status = %d, body = %v", resp.StatusCode, body)
 	}
 	message, _ := body["error"].(string)
-	if !strings.Contains(message, "только в режиме «Добавлять»") {
+	if !strings.Contains(message, "не удаляются") {
 		t.Fatalf("error = %q", message)
-	}
-	if body["field"] != "mode" {
-		t.Fatalf("field = %v", body["field"])
 	}
 	if engine.count("operations/stat") != 0 || engine.count("sync/sync") != 0 {
 		t.Fatalf("sync+files must not verify or launch: stat=%d sync=%d",
@@ -1839,7 +1914,7 @@ func TestCreateJobLegacyPathWithFilesRejected(t *testing.T) {
 		"accountId":   accountID,
 		"sourcePath":  "Фото",
 		"sourceFiles": []string{"a.txt"},
-		"destPath":    "/downloads/legacy-files",
+		"destPath":    testDownload("/downloads/legacy-files"),
 	})
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("status = %d, body = %v", resp.StatusCode, body)
@@ -1856,7 +1931,7 @@ func TestCreateJobEmptySourceFilesMeansWholeDisk(t *testing.T) {
 	resp, body := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs", map[string]any{
 		"accountId":   accountID,
 		"sourceFiles": []string{},
-		"destPath":    "/downloads/files-empty",
+		"destPath":    testDownload("/downloads/files-empty"),
 	})
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("status = %d, body = %v", resp.StatusCode, body)
@@ -1883,7 +1958,7 @@ func TestPreflightWithSourceFiles(t *testing.T) {
 		"accountId":   accountID,
 		"sourcePaths": []string{"Документы"},
 		"sourceFiles": []string{"a.txt", "b/c.md"},
-		"destPath":    "/downloads/yandex",
+		"destPath":    testDownload("/downloads/yandex"),
 	})
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d, body = %v", resp.StatusCode, body)
@@ -1914,7 +1989,7 @@ func TestResumeWithSourceFilesKeepsRules(t *testing.T) {
 	engine.setStat("a.txt", map[string]any{"IsDir": false})
 	if err := st.AddJob(store.Job{
 		ID: "paused-files", AccountID: accountID, Source: "cf_x:",
-		SourceFiles: []string{"a.txt"}, Dest: "/downloads/files-resume",
+		SourceFiles: []string{"a.txt"}, Dest: testDownload("/downloads/files-resume"),
 		Status: store.StatusInterrupted, CreatedAt: time.Now().UTC(),
 	}); err != nil {
 		t.Fatalf("add job: %v", err)
@@ -1960,7 +2035,7 @@ func TestResumeMissingFileReturns400(t *testing.T) {
 	engine.setStat("gone.txt", nil)
 	if err := st.AddJob(store.Job{
 		ID: "paused-gone", AccountID: accountID, Source: "cf_x:",
-		SourceFiles: []string{"gone.txt"}, Dest: "/downloads/files-gone",
+		SourceFiles: []string{"gone.txt"}, Dest: testDownload("/downloads/files-gone"),
 		Status: store.StatusInterrupted, CreatedAt: time.Now().UTC(),
 	}); err != nil {
 		t.Fatalf("add job: %v", err)
@@ -1989,7 +2064,7 @@ func TestStateExposesSourceFiles(t *testing.T) {
 	server, st, _ := newTestServer(t)
 	if err := st.AddJob(store.Job{
 		ID: "files-state", Source: "cf_x:", SourceFiles: []string{"a.txt", "b/c.md"},
-		Dest: "/downloads/yandex", Status: store.StatusDone, CreatedAt: time.Now().UTC(),
+		Dest: testDownload("/downloads/yandex"), Status: store.StatusDone, CreatedAt: time.Now().UTC(),
 	}); err != nil {
 		t.Fatalf("add job: %v", err)
 	}
@@ -2013,7 +2088,7 @@ func TestCreateJobMissingSourceFolder(t *testing.T) {
 	resp, body := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs", map[string]any{
 		"accountId":   accountID,
 		"sourcePaths": []string{"Пропавшая"},
-		"destPath":    "/downloads/missing",
+		"destPath":    testDownload("/downloads/missing"),
 	})
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("status = %d, body = %v", resp.StatusCode, body)
@@ -2041,7 +2116,7 @@ func TestCreateJobSourceCheckOutageIs502(t *testing.T) {
 	resp, body := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs", map[string]any{
 		"accountId":   accountID,
 		"sourcePaths": []string{"Фото"},
-		"destPath":    "/downloads/outage",
+		"destPath":    testDownload("/downloads/outage"),
 	})
 	if resp.StatusCode != http.StatusBadGateway {
 		t.Fatalf("status = %d, body = %v", resp.StatusCode, body)
@@ -2059,7 +2134,7 @@ func TestPreflightWithSourcePaths(t *testing.T) {
 		resp, body := doJSON(t, server.Client(), http.MethodPost, server.URL+route, map[string]any{
 			"accountId":   accountID,
 			"sourcePaths": []string{"Документы", "Фотографии/2024"},
-			"destPath":    "/downloads/yandex",
+			"destPath":    testDownload("/downloads/yandex"),
 		})
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("%s: status = %d, body = %v", route, resp.StatusCode, body)
@@ -2093,7 +2168,7 @@ func TestPreflightRejectsBothSourceFields(t *testing.T) {
 		"accountId":   accountID,
 		"sourcePath":  "Фото",
 		"sourcePaths": []string{"Документы"},
-		"destPath":    "/downloads/yandex",
+		"destPath":    testDownload("/downloads/yandex"),
 	})
 	if resp.StatusCode != http.StatusBadRequest || body["field"] != "sourcePaths" {
 		t.Fatalf("status = %d, body = %v", resp.StatusCode, body)
@@ -2107,7 +2182,7 @@ func TestSyncAtDownloadsRootRejectedWithSourcePaths(t *testing.T) {
 	resp, body := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs", map[string]any{
 		"accountId":   accountID,
 		"sourcePaths": []string{"Фото"},
-		"destPath":    "/downloads",
+		"destPath":    testDownload("/downloads"),
 		"mode":        "sync",
 	})
 	if resp.StatusCode != http.StatusBadRequest {
@@ -2120,20 +2195,20 @@ func TestNestedDestinationConflicts(t *testing.T) {
 	accountID := createTestAccount(t, server)
 
 	if resp, body := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs", map[string]any{
-		"accountId": accountID, "destPath": "/downloads/tree",
+		"accountId": accountID, "destPath": testDownload("/downloads/tree"),
 	}); resp.StatusCode != http.StatusCreated {
 		t.Fatalf("first job: %d %v", resp.StatusCode, body)
 	}
 
 	resp, body := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs", map[string]any{
-		"accountId": accountID, "destPath": "/downloads/tree/sub",
+		"accountId": accountID, "destPath": testDownload("/downloads/tree/sub"),
 	})
 	if resp.StatusCode != http.StatusConflict {
 		t.Fatalf("nested job: status = %d, body = %v", resp.StatusCode, body)
 	}
 
 	resp, body = doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs", map[string]any{
-		"accountId": accountID, "destPath": "/downloads/tree-other",
+		"accountId": accountID, "destPath": testDownload("/downloads/tree-other"),
 	})
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("sibling job: status = %d, body = %v", resp.StatusCode, body)
@@ -2145,7 +2220,7 @@ func TestResumeMissingSourceReturns400(t *testing.T) {
 	accountID := createTestAccount(t, server)
 	if err := st.AddJob(store.Job{
 		ID: "paused-multi", AccountID: accountID, Source: "cf_x:",
-		SourcePaths: []string{"Фото"}, Dest: "/downloads/yandex",
+		SourcePaths: []string{"Фото"}, Dest: testDownload("/downloads/yandex"),
 		Status: store.StatusInterrupted, CreatedAt: time.Now().UTC(),
 	}); err != nil {
 		t.Fatalf("add job: %v", err)
@@ -2172,7 +2247,7 @@ func TestStateExposesSourcePaths(t *testing.T) {
 	server, st, _ := newTestServer(t)
 	if err := st.AddJob(store.Job{
 		ID: "multi", Source: "cf_x:", SourcePaths: []string{"Фото"},
-		Dest: "/downloads/yandex", Status: store.StatusDone, CreatedAt: time.Now().UTC(),
+		Dest: testDownload("/downloads/yandex"), Status: store.StatusDone, CreatedAt: time.Now().UTC(),
 	}); err != nil {
 		t.Fatalf("add job: %v", err)
 	}

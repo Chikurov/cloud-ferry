@@ -87,6 +87,22 @@ func parseSources(sourcePath string, sourcePaths, sourceFiles *[]string) (jobs.S
 	return jobs.Source{Paths: paths, Files: files}, nil
 }
 
+func parseSelection(path string, paths, files *[]string, excluded []string) (jobs.Source, error) {
+	src, err := parseSources(path, paths, files)
+	if err != nil || len(excluded) == 0 {
+		return src, err
+	}
+	if src.Path != "" || len(src.Paths) > 0 || len(src.Files) > 0 {
+		return jobs.Source{}, &sourceFieldError{"excludedFolders", "Исключения применяются к целому диску."}
+	}
+	roots, err := normalizeSourcePaths(excluded)
+	if err != nil {
+		return jobs.Source{}, &sourceFieldError{"excludedFolders", err.Error()}
+	}
+	src.Excluded = roots
+	return src, nil
+}
+
 // normalizeSourcePaths validates every path, drops duplicates, then sorts the
 // list and drops descendants of selected ancestors: selecting "Фото" already
 // covers "Фото/2024", so the shorter path wins.
@@ -204,31 +220,42 @@ func (s *Server) sourceError(w http.ResponseWriter, err error) {
 // sourceNotFound answers a verified-missing cloud folder with 400, naming the
 // folder and the field the user should fix.
 func sourceNotFound(w http.ResponseWriter, field string, err error) {
+	writeJSON(w, http.StatusBadRequest, sourceNotFoundPayload(field, err))
+}
+
+func sourceNotFoundPayload(field string, err error) map[string]string {
 	var notFound *jobs.SourceNotFoundError
 	if errors.As(err, &notFound) && notFound.Path != "" {
-		writeFieldError(w, http.StatusBadRequest, field,
-			fmt.Sprintf("Папка в облаке не найдена: «%s».", notFound.Path))
-		return
+		return map[string]string{
+			"error": fmt.Sprintf("Папка в облаке не найдена: «%s».", notFound.Path),
+			"field": field,
+		}
 	}
-	writeFieldError(w, http.StatusBadRequest, field, "Папка в облаке не найдена.")
+	return map[string]string{"error": "Папка в облаке не найдена.", "field": field}
 }
 
 // sourceFileNotFound answers a verified-missing cloud file with 400, naming the
 // file and the field the user should fix. A folder where a file was expected is
 // reported separately: it is a mix-up, not a vanished file.
 func sourceFileNotFound(w http.ResponseWriter, err error) {
+	writeJSON(w, http.StatusBadRequest, sourceFileNotFoundPayload(err))
+}
+
+func sourceFileNotFoundPayload(err error) map[string]string {
 	var fileErr *jobs.SourceFileError
 	if errors.As(err, &fileErr) && fileErr.Path != "" {
 		if fileErr.IsDir {
-			writeFieldError(w, http.StatusBadRequest, "sourceFiles",
-				fmt.Sprintf("«%s» — это папка, а не файл. Выберите файл.", fileErr.Path))
-			return
+			return map[string]string{
+				"error": fmt.Sprintf("«%s» — это папка, а не файл. Выберите файл.", fileErr.Path),
+				"field": "sourceFiles",
+			}
 		}
-		writeFieldError(w, http.StatusBadRequest, "sourceFiles",
-			fmt.Sprintf("Файл не найден: «%s».", fileErr.Path))
-		return
+		return map[string]string{
+			"error": fmt.Sprintf("Файл не найден: «%s».", fileErr.Path),
+			"field": "sourceFiles",
+		}
 	}
-	writeFieldError(w, http.StatusBadRequest, "sourceFiles", "Файл не найден в облаке.")
+	return map[string]string{"error": "Файл не найден в облаке.", "field": "sourceFiles"}
 }
 
 // sourceField names the request field behind a source: the list for a

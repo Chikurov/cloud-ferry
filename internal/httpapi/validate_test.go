@@ -179,7 +179,7 @@ func TestValidateYandexTokenAccountSucceeds(t *testing.T) {
 	server, st, engine := newTestServer(t)
 	before := storeSnapshot(st)
 
-	resp, body := doValidate(t, server, tokenValidatePayload(`{"access_token":"at"}`))
+	resp, body := doValidate(t, server, tokenValidatePayload(validTokenJSON))
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d, body = %v", resp.StatusCode, body)
 	}
@@ -192,7 +192,7 @@ func TestValidateYandexTokenAccountSucceeds(t *testing.T) {
 		t.Fatalf("type = %v", create.input["type"])
 	}
 	params, _ := create.input["parameters"].(map[string]any)
-	if params["token"] != `{"access_token":"at"}` {
+	if params["token"] != validTokenJSON {
 		t.Fatalf("parameters = %v", params)
 	}
 	if about := singleCall(t, engine, "operations/about"); about.input["fs"] != name+":" {
@@ -254,7 +254,7 @@ func TestValidateAuthFailureYandexToken(t *testing.T) {
 	server, _, engine := newTestServer(t)
 	engine.setError("operations/about", errors.New("401 Unauthorized"))
 
-	resp, body := doValidate(t, server, tokenValidatePayload(`{"access_token":"bad"}`))
+	resp, body := doValidate(t, server, tokenValidatePayload(validTokenJSON))
 	if resp.StatusCode != http.StatusBadRequest || body["code"] != "auth_failed" {
 		t.Fatalf("status = %d, body = %v", resp.StatusCode, body)
 	}
@@ -282,7 +282,7 @@ func TestValidateAuthFailureYandexTokenInvalidGrant(t *testing.T) {
 	engine.setError("operations/about", errors.New(`oauth2: "invalid_grant" "token has been revoked"`))
 	server, _ := newValidateTestServer(t, engine)
 
-	resp, body := doValidate(t, server, tokenValidatePayload(`{"access_token":"revoked"}`))
+	resp, body := doValidate(t, server, tokenValidatePayload(validTokenJSON))
 	if resp.StatusCode != http.StatusBadRequest || body["code"] != "auth_failed" {
 		t.Fatalf("status = %d, body = %v", resp.StatusCode, body)
 	}
@@ -402,12 +402,13 @@ func TestValidateInputValidation(t *testing.T) {
 		{"relative url", map[string]any{"provider": "webdav", "url": "webdav.yandex.ru", "user": "u", "password": "p"}, "url", http.StatusBadRequest},
 		{"url too long", map[string]any{"provider": "webdav", "url": longURL, "user": "u", "password": "p"}, "url", http.StatusBadRequest},
 		{"user too long", map[string]any{"provider": "webdav", "url": "https://webdav.yandex.ru", "user": strings.Repeat("u", maxValidateUserLen+1), "password": "p"}, "user", http.StatusBadRequest},
+		{"user with newline", map[string]any{"provider": "webdav", "url": "https://webdav.yandex.ru", "user": "u\ninjected", "password": "p"}, "user", http.StatusBadRequest},
 		{"password too long", map[string]any{"provider": "webdav", "url": "https://webdav.yandex.ru", "user": "u", "password": strings.Repeat("p", maxValidatePasswordLen+1)}, "password", http.StatusBadRequest},
 		{"missing token", map[string]any{"provider": "yandex-token"}, "token", http.StatusBadRequest},
 		{"malformed token", map[string]any{"provider": "yandex-token", "token": "not-json"}, "token", http.StatusBadRequest},
 		{"token without access_token", map[string]any{"provider": "yandex-token", "token": `{"x":1}`}, "token", http.StatusBadRequest},
 		{"token too long", map[string]any{"provider": "yandex-token", "token": strings.Repeat("a", maxValidateTokenLen+1)}, "token", http.StatusBadRequest},
-		{"client id too long", map[string]any{"provider": "yandex-token", "token": `{"access_token":"at"}`, "clientId": strings.Repeat("c", maxValidateUserLen+1)}, "clientId", http.StatusBadRequest},
+		{"client id too long", map[string]any{"provider": "yandex-token", "token": validTokenJSON, "clientId": strings.Repeat("c", maxValidateUserLen+1)}, "clientId", http.StatusBadRequest},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -487,7 +488,7 @@ func TestValidateDoesNotLogToken(t *testing.T) {
 	log.SetOutput(&buf)
 	t.Cleanup(func() { log.SetOutput(previousWriter) })
 
-	token := `{"access_token":"tok-secret-123"}`
+	token := `{"access_token":"tok-secret-123","expiry":"2030-01-01T00:00:00Z","refresh_token":"refresh-secret-456"}`
 	server, _, engine := newTestServer(t)
 	engine.setError("operations/about", fmt.Errorf("401 invalid token %s", token))
 
@@ -495,11 +496,14 @@ func TestValidateDoesNotLogToken(t *testing.T) {
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("status = %d, body = %v", resp.StatusCode, body)
 	}
-	if strings.Contains(buf.String(), "tok-secret-123") {
-		t.Fatalf("token leaked into the log: %s", buf.String())
-	}
-	if message, _ := body["error"].(string); strings.Contains(message, "tok-secret-123") {
-		t.Fatalf("token leaked into the response: %q", message)
+	message, _ := body["error"].(string)
+	for _, secret := range []string{"tok-secret-123", "refresh-secret-456"} {
+		if strings.Contains(buf.String(), secret) {
+			t.Fatalf("token leaked into the log: %s", buf.String())
+		}
+		if strings.Contains(message, secret) {
+			t.Fatalf("token leaked into the response: %q", message)
+		}
 	}
 }
 

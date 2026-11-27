@@ -21,8 +21,11 @@ cd ~/cloud-ferry-src/deploy/standalone
 mkdir -p ~/cloud-ferry/state ~/cloud-ferry/run ~/cloud-ferry/rclone ~/cloud-ferry/cache
 mkdir -p ~/umbrel/home/YandexDisk
 cp .env.example .env
-nano .env          # задайте CF_BASIC_PASS и RC_PASS (openssl rand -hex 16)
+nano .env          # задайте CF_BASIC_USER, CF_BASIC_PASS и RC_PASS (openssl rand -hex 16)
 ```
+
+Без обоих `CF_BASIC_USER` и `CF_BASIC_PASS` контейнер `api` не стартует:
+standalone слушает сеть напрямую, без прокси Umbrel.
 
 Необязательно: `CF_YANDEX_CLIENT_ID` и `CF_YANDEX_CLIENT_SECRET` включают вход
 по коду через своё OAuth-приложение — пользователю не нужно вводить ID и
@@ -36,6 +39,15 @@ nano .env          # задайте CF_BASIC_PASS и RC_PASS (openssl rand -hex 
 только в `api` нельзя: в этом случае rclone сохранит файлы в слой контейнера, и
 они пропадут при его пересоздании.
 
+`api` проверяет `DOWNLOADS_DIR` (`/downloads`) при старте fail closed: если
+каталог не смонтирован, контейнер не стартует с сообщением про mount.
+`DEST_ROOTS` в compose содержит `/downloads`; пустой означал бы только
+`/downloads`. Создать отсутствующие корни можно только явно —
+`CF_CREATE_MISSING_ROOTS=true` или флагом `-create-missing-roots` для ручного
+запуска бинарника. В этом compose переменная не пробрасывается: отсутствие
+`CF_DEST` — ошибка конфигурации, которую нужно исправить, а не маскировать
+созданием каталога. Отсутствующие необязательные корни без флага пропускаются.
+
 ## 3. Собрать и запустить
 
 ```bash
@@ -47,8 +59,10 @@ docker compose logs -f api
 Сборка занимает несколько минут: на устройстве скачивается базовый образ Go.
 Одноразовый сервис `prepare` удаляет stale `*.sock` из `~/cloud-ferry/run` до
 старта rclone, поэтому грязная остановка больше не даёт
-`address already in use`. rclone, в свою очередь, стартует только после
-`prepare`, а `api` — только когда rclone отвечает на `rc core/version`.
+`address already in use`. Сам rclone тоже очищает сокет при каждом старте
+контейнера — это важно после SIGKILL/OOM, когда Docker перезапускает только
+rclone и `prepare` не выполняется. rclone стартует после `prepare`, а `api` —
+только когда rclone отвечает на `rc core/version`.
 
 Проверка готовности:
 
@@ -90,8 +104,8 @@ docker inspect --format '{{.State.Health.Status}}' \
 - rclone «не отвечает» — проверьте, что оба контейнера поднялись и файл
   `~/cloud-ferry/run/rclone.sock` существует. Если в логах rclone
   `address already in use`, удалите сокет и перезапустите:
-  `rm -f ~/cloud-ferry/run/*.sock && docker compose up -d` (обычно это делает
-  сервис `prepare`).
+  `rm -f ~/cloud-ferry/run/*.sock && docker compose up -d` (обычно это делают
+  сервис `prepare` и команда rclone).
 - `api` в статусе `unhealthy` при живом rclone — выполните вручную
   `docker compose exec api /usr/local/bin/cloudferry -healthcheck` и посмотрите
   код возврата: проверка учитывает `CF_BASIC_*`.

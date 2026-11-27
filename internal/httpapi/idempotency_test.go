@@ -55,7 +55,7 @@ func TestCreateJobReplaysSameKey(t *testing.T) {
 	server, st, engine := newTestServer(t)
 	accountID := createTestAccount(t, server)
 	body := map[string]any{
-		"accountId": accountID, "sourcePath": "Фото", "destPath": "/downloads/idem", "mode": "copy",
+		"accountId": accountID, "sourcePath": "Фото", "destPath": testDownload("/downloads/idem"), "mode": "copy",
 	}
 
 	status, header, first := postCreateJob(t, server.Client(), server.URL, body, idempotencyHeader("retry-key-1"))
@@ -88,7 +88,7 @@ func TestCreateJobClientTokenReplays(t *testing.T) {
 	server, st, engine := newTestServer(t)
 	accountID := createTestAccount(t, server)
 	body := map[string]any{
-		"accountId": accountID, "destPath": "/downloads/token", "clientToken": "client-token-1",
+		"accountId": accountID, "destPath": testDownload("/downloads/token"), "clientToken": "client-token-1",
 	}
 
 	status, _, first := postCreateJob(t, server.Client(), server.URL, body, nil)
@@ -120,7 +120,7 @@ func TestCreateJobHeaderWinsOverClientToken(t *testing.T) {
 	server, st, _ := newTestServer(t)
 	accountID := createTestAccount(t, server)
 	body := map[string]any{
-		"accountId": accountID, "destPath": "/downloads/priority", "clientToken": "body-token-1",
+		"accountId": accountID, "destPath": testDownload("/downloads/priority"), "clientToken": "body-token-1",
 	}
 
 	status, _, first := postCreateJob(t, server.Client(), server.URL, body, idempotencyHeader("header-key-1"))
@@ -131,7 +131,7 @@ func TestCreateJobHeaderWinsOverClientToken(t *testing.T) {
 	// The header repeats the key while the body token differs: the header wins,
 	// so this is a replay of the first job.
 	otherToken := map[string]any{
-		"accountId": accountID, "destPath": "/downloads/priority", "clientToken": "body-token-2",
+		"accountId": accountID, "destPath": testDownload("/downloads/priority"), "clientToken": "body-token-2",
 	}
 	status, header, second := postCreateJob(t, server.Client(), server.URL, otherToken, idempotencyHeader("header-key-1"))
 	if status != http.StatusOK || header.Get("Idempotent-Replay") != "true" {
@@ -143,7 +143,7 @@ func TestCreateJobHeaderWinsOverClientToken(t *testing.T) {
 
 	// The body token alone is another key, so it starts a new job elsewhere.
 	third := map[string]any{
-		"accountId": accountID, "destPath": "/downloads/priority-2", "clientToken": "body-token-1",
+		"accountId": accountID, "destPath": testDownload("/downloads/priority-2"), "clientToken": "body-token-1",
 	}
 	status, header, created := postCreateJob(t, server.Client(), server.URL, third, nil)
 	if status != http.StatusCreated || header.Get("Idempotent-Replay") != "" {
@@ -162,13 +162,13 @@ func TestCreateJobDifferentKeyCreatesNewJob(t *testing.T) {
 	accountID := createTestAccount(t, server)
 
 	status, _, first := postCreateJob(t, server.Client(), server.URL, map[string]any{
-		"accountId": accountID, "destPath": "/downloads/one",
+		"accountId": accountID, "destPath": testDownload("/downloads/one"),
 	}, idempotencyHeader("key-first-1"))
 	if status != http.StatusCreated {
 		t.Fatalf("status = %d, body = %v", status, first)
 	}
 	status, header, second := postCreateJob(t, server.Client(), server.URL, map[string]any{
-		"accountId": accountID, "destPath": "/downloads/two",
+		"accountId": accountID, "destPath": testDownload("/downloads/two"),
 	}, idempotencyHeader("key-second-2"))
 	if status != http.StatusCreated || header.Get("Idempotent-Replay") != "" {
 		t.Fatalf("status = %d, header = %q, body = %v", status, header.Get("Idempotent-Replay"), second)
@@ -192,23 +192,22 @@ func TestCreateJobSameKeyOtherParametersConflict(t *testing.T) {
 		name   string
 		second map[string]any
 	}{
-		{"other destination", map[string]any{"destPath": "/downloads/other"}},
+		{"other destination", map[string]any{"destPath": testDownload("/downloads/other")}},
 		{"other source", map[string]any{"sourcePath": "Документы"}},
-		{"other mode", map[string]any{"mode": "sync"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			server, st, engine := newTestServer(t)
 			accountID := createTestAccount(t, server)
 			first := map[string]any{
-				"accountId": accountID, "sourcePath": "Фото", "destPath": "/downloads/idem", "mode": "copy",
+				"accountId": accountID, "sourcePath": "Фото", "destPath": testDownload("/downloads/idem"), "mode": "copy",
 			}
 			status, _, body := postCreateJob(t, server.Client(), server.URL, first, idempotencyHeader("same-key-1"))
 			if status != http.StatusCreated {
 				t.Fatalf("first status = %d, body = %v", status, body)
 			}
 
-			second := map[string]any{"accountId": accountID, "sourcePath": "Фото", "destPath": "/downloads/idem", "mode": "copy"}
+			second := map[string]any{"accountId": accountID, "sourcePath": "Фото", "destPath": testDownload("/downloads/idem"), "mode": "copy"}
 			for name, value := range tc.second {
 				second[name] = value
 			}
@@ -252,7 +251,7 @@ func TestCreateJobInvalidKeyRejected(t *testing.T) {
 			if tc.header != "" {
 				headers["Idempotency-Key"] = tc.header
 			}
-			body := map[string]any{"accountId": accountID, "destPath": "/downloads/bad-key"}
+			body := map[string]any{"accountId": accountID, "destPath": testDownload("/downloads/bad-key")}
 			if tc.token != "" {
 				body["clientToken"] = tc.token
 			}
@@ -287,7 +286,7 @@ func TestCreateJobKeyBoundaries(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			server, st, _ := newTestServer(t)
 			accountID := createTestAccount(t, server)
-			body := map[string]any{"accountId": accountID, "destPath": "/downloads/boundary"}
+			body := map[string]any{"accountId": accountID, "destPath": testDownload("/downloads/boundary")}
 			status, _, answer := postCreateJob(t, server.Client(), server.URL, body, idempotencyHeader(tc.key))
 			if status != http.StatusCreated {
 				t.Fatalf("status = %d, body = %v", status, answer)
@@ -308,7 +307,7 @@ func TestCreateJobKeyBoundaries(t *testing.T) {
 func TestCreateJobWithoutKeyKeepsBehaviour(t *testing.T) {
 	server, st, _ := newTestServer(t)
 	accountID := createTestAccount(t, server)
-	body := map[string]any{"accountId": accountID, "destPath": "/downloads/plain"}
+	body := map[string]any{"accountId": accountID, "destPath": testDownload("/downloads/plain")}
 
 	status, header, first := postCreateJob(t, server.Client(), server.URL, body, nil)
 	if status != http.StatusCreated || header.Get("Idempotent-Replay") != "" {
@@ -320,7 +319,7 @@ func TestCreateJobWithoutKeyKeepsBehaviour(t *testing.T) {
 	}
 
 	status, _, third := postCreateJob(t, server.Client(), server.URL, map[string]any{
-		"accountId": accountID, "destPath": "/downloads/plain-2",
+		"accountId": accountID, "destPath": testDownload("/downloads/plain-2"),
 	}, nil)
 	if status != http.StatusCreated {
 		t.Fatalf("status = %d, body = %v", status, third)
@@ -335,7 +334,7 @@ func TestCreateJobWithoutKeyKeepsBehaviour(t *testing.T) {
 func TestCreateJobReplaySkipsSourceCheck(t *testing.T) {
 	server, _, engine := newTestServer(t)
 	accountID := createTestAccount(t, server)
-	body := map[string]any{"accountId": accountID, "sourcePath": "Фото", "destPath": "/downloads/offline"}
+	body := map[string]any{"accountId": accountID, "sourcePath": "Фото", "destPath": testDownload("/downloads/offline")}
 
 	status, _, answer := postCreateJob(t, server.Client(), server.URL, body, idempotencyHeader("offline-key-1"))
 	if status != http.StatusCreated {
@@ -358,7 +357,7 @@ func TestConcurrentCreateJobSameKeyOneJob(t *testing.T) {
 	server, st, engine := newTestServer(t)
 	accountID := createTestAccount(t, server)
 	body := map[string]any{
-		"accountId": accountID, "sourcePath": "Фото", "destPath": "/downloads/race", "clientToken": "race-key-1",
+		"accountId": accountID, "sourcePath": "Фото", "destPath": testDownload("/downloads/race"), "clientToken": "race-key-1",
 	}
 
 	const requests = 4

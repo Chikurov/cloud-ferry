@@ -137,7 +137,8 @@ func TestReviewStatusErrorStateClearedOnInterruptAndFinalize(t *testing.T) {
 		}
 		manager.statusErrorLongEnough("j1")
 
-		manager.markInterrupted("j1", "test")
+		job, _ := st.Job("j1")
+		manager.markInterrupted(job, "test")
 
 		manager.mu.Lock()
 		_, since := manager.statusErrorSince["j1"]

@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"cloudferry/internal/health"
 	"cloudferry/internal/rc"
@@ -47,6 +49,38 @@ type validateFieldError struct {
 }
 
 func (e *validateFieldError) Error() string { return e.message }
+
+// validateCredentialField checks a client id or secret that is later written
+// into rclone.conf. rclone's config writer does not escape a value, so a
+// newline or control character could break the file or add another line. Empty
+// values are checked by the caller, which knows whether the field is required.
+func validateCredentialField(field, label, value string) *validateFieldError {
+	if len(value) > maxValidateUserLen {
+		return &validateFieldError{field: field, message: label + " слишком длинный."}
+	}
+	if !utf8.ValidString(value) {
+		return &validateFieldError{field: field, message: label + " содержит недопустимые символы. Вставьте его заново."}
+	}
+	if hasUnsafeConfigRune(value) {
+		return &validateFieldError{
+			field:   field,
+			message: label + " содержит перевод строки или служебный символ. Вставьте его одной строкой.",
+		}
+	}
+	return nil
+}
+
+// hasUnsafeConfigRune reports a character that cannot be written into an
+// unescaped rclone.conf value. Control characters cover CR/LF and tabs; the
+// Unicode line and paragraph separators are newlines for many readers too.
+func hasUnsafeConfigRune(value string) bool {
+	for _, r := range value {
+		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
+			return true
+		}
+	}
+	return false
+}
 
 // validateFailure is one classified reason a check did not pass. The message is
 // user-facing: it never contains rclone internals, which only go to the log.
@@ -209,8 +243,8 @@ func validateAccountInput(req *createAccountRequest) *validateFieldError {
 		if req.User == "" {
 			return &validateFieldError{"user", "Укажите логин от Яндекс Диска."}
 		}
-		if len(req.User) > maxValidateUserLen {
-			return &validateFieldError{"user", "Логин слишком длинный."}
+		if fieldErr := validateCredentialField("user", "Логин", req.User); fieldErr != nil {
+			return fieldErr
 		}
 		if req.Password == "" {
 			return &validateFieldError{"password", "Укажите пароль приложения."}
@@ -220,21 +254,21 @@ func validateAccountInput(req *createAccountRequest) *validateFieldError {
 		}
 	case "yandex-token":
 		if req.Token == "" {
-			return &validateFieldError{"token", "Вставьте токен доступа."}
+			return &validateFieldError{"token", "Вставьте полный JSON токена: access_token и refresh_token."}
 		}
 		if len(req.Token) > maxValidateTokenLen {
 			return &validateFieldError{"token", "Токен слишком длинный."}
 		}
-		// A raw OAuth token is accepted as well: it is wrapped into the JSON shape
-		// rclone expects when the account is created, see normalizeTokenValue.
+		// A full rclone token JSON is required: a bare access token has no
+		// refresh_token, so rclone 1.76 cannot renew it (CF-08).
 		if _, err := normalizeTokenValue(req.Token); err != nil {
 			return &validateFieldError{"token", err.Error()}
 		}
-		if len(req.ClientID) > maxValidateUserLen {
-			return &validateFieldError{"clientId", "ID приложения слишком длинный."}
+		if fieldErr := validateCredentialField("clientId", "ID приложения", req.ClientID); fieldErr != nil {
+			return fieldErr
 		}
-		if len(req.ClientSecret) > maxValidateUserLen {
-			return &validateFieldError{"clientSecret", "Секрет приложения слишком длинный."}
+		if fieldErr := validateCredentialField("clientSecret", "Секрет приложения", req.ClientSecret); fieldErr != nil {
+			return fieldErr
 		}
 	default:
 		return &validateFieldError{"provider", "Этот способ подключения пока не поддерживается."}
@@ -340,7 +374,7 @@ func classifyValidateFailure(provider, stage string, err error) *validateFailure
 		return &validateFailure{
 			status:  http.StatusBadRequest,
 			code:    "auth_failed",
-			message: "Токен без возможности обновления. Вставьте полный JSON: access_token, refresh_token и expiry.",
+			message: "Токен без возможности обновления. Вставьте полный JSON из rclone: access_token и refresh_token.",
 			field:   "token",
 			stage:   stage,
 			cause:   err,

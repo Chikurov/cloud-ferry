@@ -14,14 +14,15 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
+	"os"
 	"path"
 	"regexp"
 	"strings"
 	"sync"
 	"time"
 
-	"cloudferry/internal/disk"
 	"cloudferry/internal/fsbrowse"
 	"cloudferry/internal/health"
 	"cloudferry/internal/jobs"
@@ -62,12 +63,16 @@ type Config struct {
 
 // Server serves the UI and the JSON API.
 type Server struct {
-	cfg Config
-	mux *http.ServeMux
+	accountJobsMu sync.RWMutex
+	cfg           Config
+	mux           *http.ServeMux
 
 	flowsMu          sync.Mutex
 	flows            map[string]*deviceFlow
+	completed        map[string]deviceFlowResult
 	flowReservations int
+
+	preflight preflightFlights
 
 	cloud   *cloudInformer
 	folders *cloudFoldersCache
@@ -86,13 +91,14 @@ func New(cfg Config) (*Server, error) {
 	cfg.YandexClientID = strings.TrimSpace(cfg.YandexClientID)
 	cfg.YandexClientSecret = strings.TrimSpace(cfg.YandexClientSecret)
 	s := &Server{
-		cfg:     cfg,
-		mux:     http.NewServeMux(),
-		flows:   map[string]*deviceFlow{},
-		cloud:   newCloudInformer(cfg.Store, cfg.Rclone, time.Now),
-		folders: newCloudFoldersCache(time.Now),
-		sizes:   newCloudSizesCache(time.Now),
-		files:   newCloudFilesCache(time.Now),
+		cfg:       cfg,
+		mux:       http.NewServeMux(),
+		flows:     map[string]*deviceFlow{},
+		completed: map[string]deviceFlowResult{},
+		cloud:     newCloudInformer(cfg.Store, cfg.Rclone, time.Now),
+		folders:   newCloudFoldersCache(time.Now),
+		sizes:     newCloudSizesCache(time.Now),
+		files:     newCloudFilesCache(time.Now),
 	}
 	if err := s.routes(); err != nil {
 		return nil, err
@@ -251,12 +257,30 @@ func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 	accounts, _ := s.cfg.Store.Snapshot()
 	jobList := s.cfg.Store.Jobs()
+	for i := range jobList {
+		jobList[i] = publicJob(jobList[i])
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"accounts":  accounts,
 		"jobs":      jobList,
 		"downloads": s.cfg.Downloads,
 		"roots":     s.cfg.DestRoots,
 	})
+}
+
+// publicJob replaces a technical failure text with the short user phrase.
+// rclone's raw error names sockets, remotes and paths; the state file keeps it
+// for diagnostics, while the API answers with what the user can act on.
+func publicJob(job store.Job) store.Job {
+	if job.Error == "" {
+		return job
+	}
+	if job.ErrorTitle != "" {
+		job.Error = job.ErrorTitle
+	} else {
+		job.Error = "Скачивание не завершилось. Попробуйте продолжить или начать заново."
+	}
+	return job
 }
 
 type createAccountRequest struct {
@@ -290,7 +314,7 @@ func (s *Server) handleCreateAccount(w http.ResponseWriter, r *http.Request) {
 
 	id, err := newID()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		s.fail(w, http.StatusInternalServerError, "Не удалось подготовить подключение. Попробуйте ещё раз.", err)
 		return
 	}
 	remote := "cf_" + id
@@ -325,7 +349,7 @@ func (s *Server) handleCreateAccount(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.cfg.Store.AddAccount(account); err != nil {
 		s.rollbackRemote(remote)
-		writeError(w, http.StatusInternalServerError, err.Error())
+		s.fail(w, http.StatusInternalServerError, "Не удалось сохранить подключение. Попробуйте ещё раз.", err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, account)
@@ -341,6 +365,9 @@ func accountRemoteParams(req createAccountRequest) (params, opt map[string]any, 
 		if req.URL == "" || user == "" || req.Password == "" {
 			return nil, nil, "", errors.New("Заполните адрес, логин и пароль приложения.")
 		}
+		if fieldErr := validateCredentialField("user", "Логин", user); fieldErr != nil {
+			return nil, nil, "", fieldErr
+		}
 		params = map[string]any{
 			"url":    req.URL,
 			"vendor": "other",
@@ -352,7 +379,7 @@ func accountRemoteParams(req createAccountRequest) (params, opt map[string]any, 
 	case "yandex-token":
 		token := strings.TrimSpace(req.Token)
 		if token == "" {
-			return nil, nil, "", errors.New("Вставьте токен доступа.")
+			return nil, nil, "", errors.New("Вставьте полный JSON токена: access_token и refresh_token.")
 		}
 		normalized, err := normalizeTokenValue(token)
 		if err != nil {
@@ -360,9 +387,15 @@ func accountRemoteParams(req createAccountRequest) (params, opt map[string]any, 
 		}
 		params = map[string]any{"token": normalized}
 		if clientID := strings.TrimSpace(req.ClientID); clientID != "" {
+			if fieldErr := validateCredentialField("clientId", "ID приложения", clientID); fieldErr != nil {
+				return nil, nil, "", fieldErr
+			}
 			params["client_id"] = clientID
 		}
 		if secret := strings.TrimSpace(req.ClientSecret); secret != "" {
+			if fieldErr := validateCredentialField("clientSecret", "Секрет приложения", secret); fieldErr != nil {
+				return nil, nil, "", fieldErr
+			}
 			params["client_secret"] = secret
 		}
 		return params, map[string]any{"nonInteractive": true}, "", nil
@@ -424,7 +457,9 @@ func (s *Server) handleYandexFinish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	code := strings.TrimSpace(req.Code)
-	if strings.TrimSpace(req.ClientID) == "" || code == "" {
+	clientID := strings.TrimSpace(req.ClientID)
+	clientSecret := strings.TrimSpace(req.ClientSecret)
+	if clientID == "" || code == "" {
 		writeError(w, http.StatusBadRequest, "Укажите ID приложения и код из браузера.")
 		return
 	}
@@ -432,10 +467,18 @@ func (s *Server) handleYandexFinish(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Код из браузера состоит из семи цифр.")
 		return
 	}
+	if fieldErr := validateCredentialField("clientId", "ID приложения", clientID); fieldErr != nil {
+		writeError(w, http.StatusBadRequest, fieldErr.message)
+		return
+	}
+	if fieldErr := validateCredentialField("clientSecret", "Секрет приложения", clientSecret); fieldErr != nil {
+		writeError(w, http.StatusBadRequest, fieldErr.message)
+		return
+	}
 
 	exchangeCtx, exchangeCancel := contextWithTimeout(r, 40*time.Second)
 	defer exchangeCancel()
-	token, err := yandex.Exchange(exchangeCtx, req.ClientID, req.ClientSecret, code)
+	token, err := yandex.Exchange(exchangeCtx, clientID, clientSecret, code)
 	if err != nil {
 		s.fail(w, http.StatusBadGateway, oauthMessage(err), err)
 		return
@@ -443,9 +486,13 @@ func (s *Server) handleYandexFinish(w http.ResponseWriter, r *http.Request) {
 
 	createCtx, createCancel := contextWithTimeout(r, 30*time.Second)
 	defer createCancel()
-	account, err := s.createYandexAccount(createCtx, req.Name, strings.TrimSpace(req.ClientID), req.ClientSecret, token)
+	account, err := s.createYandexAccount(createCtx, req.Name, clientID, clientSecret, token)
 	if err != nil {
-		s.fail(w, http.StatusBadGateway, "Не удалось сохранить подключение. Попробуйте ещё раз.", err)
+		if isStoreFailure(err) {
+			s.fail(w, http.StatusInternalServerError, "Не удалось сохранить подключение. Попробуйте ещё раз.", err)
+		} else {
+			s.fail(w, http.StatusBadGateway, "Не удалось сохранить подключение. Попробуйте ещё раз.", err)
+		}
 		return
 	}
 	writeJSON(w, http.StatusCreated, account)
@@ -459,6 +506,8 @@ func providerType(provider string) string {
 }
 
 func (s *Server) handleDeleteAccount(w http.ResponseWriter, r *http.Request) {
+	s.accountJobsMu.Lock()
+	defer s.accountJobsMu.Unlock()
 	id := r.PathValue("id")
 	account, ok := s.cfg.Store.Account(id)
 	if !ok {
@@ -466,12 +515,18 @@ func (s *Server) handleDeleteAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, job := range s.cfg.Store.Jobs() {
-		if job.AccountID == id && job.Status == store.StatusRunning {
+		// LaunchUncertain means an earlier engine call was not confirmed: it may
+		// still be running and keeps the destination blocked. Deleting the
+		// account would orphan that marker and make Resume answer 404 for ever.
+		if job.AccountID == id && (job.Status == store.StatusRunning || job.Status == store.StatusQueued || job.LaunchUncertain) {
 			writeError(w, http.StatusConflict, "Сначала остановите скачивание из этого облака.")
 			return
 		}
 	}
 
+	// Forget the account before touching rclone. The other order is what
+	// creates a zombie: a failed state write would leave an account whose
+	// remote is already gone, and every later action would answer 502.
 	removed, err := s.cfg.Store.DeleteAccount(id)
 	if err != nil {
 		s.fail(w, http.StatusInternalServerError, "Не удалось отключить облако. Попробуйте ещё раз.", err)
@@ -482,11 +537,15 @@ func (s *Server) handleDeleteAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := contextWithTimeout(r, 20*time.Second)
+	// The account is already forgotten. Remove its rclone section best-effort:
+	// a failure leaves an orphan in rclone.conf (logged), which is safer than a
+	// zombie account and can no longer be reached through the API.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 20*time.Second)
 	defer cancel()
 	if err := s.cfg.Rclone.Call(ctx, "config/delete", map[string]any{"name": account.Remote}, nil); err != nil {
-		log.Printf("config/delete %s: %v", account.Remote, err)
+		log.Printf("delete account %s: remove remote %s: %v", id, account.Remote, err)
 	}
+
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": id})
 }
 
@@ -582,11 +641,15 @@ func (s *Server) accountLogin(ctx context.Context, account store.Account) string
 }
 
 type preflightRequest struct {
-	AccountID   string    `json:"accountId"`
-	SourcePath  string    `json:"sourcePath"`
-	SourcePaths *[]string `json:"sourcePaths"`
-	SourceFiles *[]string `json:"sourceFiles"`
-	DestPath    string    `json:"destPath"`
+	AccountID       string    `json:"accountId"`
+	SourcePath      string    `json:"sourcePath"`
+	SourcePaths     *[]string `json:"sourcePaths"`
+	SourceFiles     *[]string `json:"sourceFiles"`
+	ExcludedFolders []string  `json:"excludedFolders"`
+	DestPath        string    `json:"destPath"`
+	// Refresh starts a new count instead of joining the one already running
+	// for this selection.
+	Refresh bool `json:"refresh"`
 }
 
 // handlePreflight counts files and bytes in the cloud before a transfer starts.
@@ -602,7 +665,7 @@ func (s *Server) handlePreflight(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "Подключение не найдено. Возможно, оно уже отключено.")
 		return
 	}
-	src, err := parseSources(req.SourcePath, req.SourcePaths, req.SourceFiles)
+	src, err := parseSelection(req.SourcePath, req.SourcePaths, req.SourceFiles, req.ExcludedFolders)
 	if err != nil {
 		s.sourceError(w, err)
 		return
@@ -613,69 +676,39 @@ func (s *Server) handlePreflight(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	fsPath, filter := jobs.SourceFS(account.Remote, src)
-	sizeReq := map[string]any{"fs": fsPath}
-	if filter != nil {
-		sizeReq["_filter"] = filter
+	key := preflightSelectionKey(account.ID, src, dst)
+	call, leader := s.preflight.begin(key, req.Refresh)
+	if leader {
+		go func() {
+			call.result = s.measurePreflight(account, src, dst)
+			s.preflight.finish(key, call)
+		}()
 	}
-	var size struct {
-		Count int64 `json:"count"`
-		Bytes int64 `json:"bytes"`
+	select {
+	case <-call.done:
+		writeJSON(w, call.result.status, call.result.body)
+	case <-r.Context().Done():
 	}
-	ctx, cancel := contextWithTimeout(r, 10*time.Minute)
-	defer cancel()
-	// Verify the selected folders first: a folder that no longer exists is a
-	// user mistake, so it must answer 400 with the field to fix, exactly like
-	// POST /api/jobs, instead of surfacing as an upstream 502. Individual files
-	// are verified when the job starts; preflight sizes them, and statting up
-	// to a hundred files would cost more than this UI step should.
-	folders := jobs.Source{Path: src.Path, Paths: src.Paths}
-	if err := jobs.VerifySources(ctx, s.cfg.Rclone, account.Remote, folders); err != nil {
-		switch {
-		case errors.Is(err, jobs.ErrSourceNotFound):
-			sourceNotFound(w, sourceField(src), err)
-		case errors.Is(err, jobs.ErrSourceFileNotFound):
-			sourceFileNotFound(w, err)
-		default:
-			s.fail(w, http.StatusBadGateway, "Не удалось проверить папки в облаке. Попробуйте ещё раз.", err)
-		}
-		return
-	}
-	if err := s.cfg.Rclone.Call(ctx, "operations/size", sizeReq, &size); err != nil {
-		s.fail(w, http.StatusBadGateway, "Не удалось посчитать объём. Попробуйте ещё раз.", err)
-		return
-	}
+}
 
-	var free uint64
-	if value, err := disk.Free(dst); err == nil {
-		free = value
+func destinationMayContainFiles(path string) bool {
+	dir, err := os.Open(path)
+	if err != nil {
+		return !os.IsNotExist(err)
 	}
-
-	// rclone stops at 90% of the free space (see transferLimit), so the
-	// preflight must use the same threshold: a transfer that fits into 100% of
-	// the free space but not into 90% would stop halfway. free == 0 means the
-	// filesystem could not be measured: the fit is unknown, so do not block
-	// the user.
-	fits := true
-	if free > 0 && size.Bytes > 0 {
-		fits = uint64(size.Bytes) <= disk.TransferLimit(free)
-	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
-		"files": size.Count,
-		"bytes": size.Bytes,
-		"free":  free,
-		"fits":  fits,
-	})
+	defer dir.Close()
+	_, err = dir.Readdirnames(1)
+	return err != io.EOF
 }
 
 type createJobRequest struct {
-	AccountID   string    `json:"accountId"`
-	SourcePath  string    `json:"sourcePath"`
-	SourcePaths *[]string `json:"sourcePaths"`
-	SourceFiles *[]string `json:"sourceFiles"`
-	DestPath    string    `json:"destPath"`
-	Mode        string    `json:"mode"`
+	AccountID       string    `json:"accountId"`
+	SourcePath      string    `json:"sourcePath"`
+	SourcePaths     *[]string `json:"sourcePaths"`
+	SourceFiles     *[]string `json:"sourceFiles"`
+	ExcludedFolders []string  `json:"excludedFolders"`
+	DestPath        string    `json:"destPath"`
+	Mode            string    `json:"mode"`
 	// ClientToken is an optional client-generated key that makes a retry safe:
 	// the same key returns the job it already created instead of starting a
 	// second download. The Idempotency-Key header wins over this field.
@@ -683,6 +716,8 @@ type createJobRequest struct {
 }
 
 func (s *Server) handleCreateJob(w http.ResponseWriter, r *http.Request) {
+	s.accountJobsMu.RLock()
+	defer s.accountJobsMu.RUnlock()
 	var req createJobRequest
 	if err := decodeJSON(r, &req); err != nil {
 		s.badRequest(w, err)
@@ -699,7 +734,7 @@ func (s *Server) handleCreateJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	src, err := parseSources(req.SourcePath, req.SourcePaths, req.SourceFiles)
+	src, err := parseSelection(req.SourcePath, req.SourcePaths, req.SourceFiles, req.ExcludedFolders)
 	if err != nil {
 		s.sourceError(w, err)
 		return
@@ -713,12 +748,8 @@ func (s *Server) handleCreateJob(w http.ResponseWriter, r *http.Request) {
 	if mode == "" {
 		mode = "copy"
 	}
-	if mode != "copy" && mode != "sync" {
-		writeError(w, http.StatusBadRequest, "Выберите режим «Добавлять» или «Как в облаке».")
-		return
-	}
-	if mode == "sync" && path.Clean(dst) == path.Clean(s.cfg.Downloads) {
-		writeError(w, http.StatusBadRequest, "Для режима «Как в облаке» выберите подпапку, а не общую папку загрузок.")
+	if mode != "copy" {
+		writeError(w, http.StatusBadRequest, "Скачивание только добавляет файлы. Файлы на Яндекс Диске не удаляются.")
 		return
 	}
 
@@ -730,16 +761,14 @@ func (s *Server) handleCreateJob(w http.ResponseWriter, r *http.Request) {
 		writeIdempotencyError(w, http.StatusConflict, "idempotency_conflict", keyField,
 			"Этот ключ уже использован для другого скачивания. Возьмите новый ключ.")
 		return
+	case errors.Is(err, jobs.ErrLaunchUncertain):
+		writeError(w, http.StatusConflict, "Предыдущая попытка не подтверждена. Дождитесь связи с движком и продолжите скачивание.")
+		return
 	case errors.Is(err, jobs.ErrConflict):
 		writeError(w, http.StatusConflict, "По этому пути уже идёт скачивание. Дождитесь окончания или остановите его.")
 		return
 	case errors.Is(err, jobs.ErrInvalidMode):
-		writeError(w, http.StatusBadRequest, "Выберите режим «Добавлять» или «Как в облаке».")
-		return
-	case errors.Is(err, jobs.ErrSyncWithFiles):
-		// Sync deletes destination files that are absent in the source, so it
-		// cannot be combined with a partial source such as single files.
-		writeFieldError(w, http.StatusBadRequest, "mode", "Скачивание отдельных файлов доступно только в режиме «Добавлять».")
+		writeError(w, http.StatusBadRequest, "Скачивание только добавляет файлы. Файлы на Яндекс Диске не удаляются.")
 		return
 	case errors.Is(err, jobs.ErrSourceFileNotFound):
 		sourceFileNotFound(w, err)
@@ -748,15 +777,15 @@ func (s *Server) handleCreateJob(w http.ResponseWriter, r *http.Request) {
 		sourceNotFound(w, sourceField(src), err)
 		return
 	case err != nil:
-		s.fail(w, http.StatusBadGateway, "Не удалось начать скачивание. Попробуйте ещё раз.", err)
+		s.failJob(w, err, "Не удалось начать скачивание. Попробуйте ещё раз.")
 		return
 	}
 	if replayed {
 		w.Header().Set("Idempotent-Replay", "true")
-		writeJSON(w, http.StatusOK, job)
+		writeJSON(w, http.StatusOK, publicJob(job))
 		return
 	}
-	writeJSON(w, http.StatusCreated, job)
+	writeJSON(w, http.StatusCreated, publicJob(job))
 }
 
 func (s *Server) handleStopJob(w http.ResponseWriter, r *http.Request) {
@@ -768,17 +797,19 @@ func (s *Server) handleStopJob(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	warning, err := s.cfg.Jobs.Stop(ctx, r.PathValue("id"))
 	if errors.Is(err, jobs.ErrConflict) {
-		writeError(w, http.StatusConflict, "Это скачивание уже завершено — останавливать нечего.")
+		writeError(w, http.StatusConflict, "Состояние скачивания изменилось. Обновите список и попробуйте ещё раз.")
 		return
 	}
 	if err != nil {
-		s.fail(w, http.StatusBadGateway, "Не удалось остановить скачивание. Обновите страницу и попробуйте снова.", err)
+		s.failJob(w, err, "Не удалось остановить скачивание. Обновите страницу и попробуйте снова.")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"stopped": r.PathValue("id"), "warning": warning})
 }
 
 func (s *Server) handleResumeJob(w http.ResponseWriter, r *http.Request) {
+	s.accountJobsMu.RLock()
+	defer s.accountJobsMu.RUnlock()
 	stored, ok := s.cfg.Store.Job(r.PathValue("id"))
 	if !ok {
 		writeError(w, http.StatusNotFound, "Скачивание не найдено. Обновите страницу.")
@@ -787,15 +818,37 @@ func (s *Server) handleResumeJob(w http.ResponseWriter, r *http.Request) {
 	// The saved destination may have become unavailable or outside the allowed
 	// roots since the job was created (roots can change between restarts).
 	// Validate it before the job is claimed or rclone is launched.
-	if _, err := s.cleanDestPath(stored.Dest); err != nil {
+	var req struct {
+		DestPath string `json:"destPath"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		s.badRequest(w, err)
+		return
+	}
+	raw := req.DestPath
+	if raw == "" {
+		raw = stored.Dest
+	}
+	dest, err := s.cleanDestPath(raw)
+	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	ctx, cancel := contextWithTimeout(r, 90*time.Second)
 	defer cancel()
-	job, err := s.cfg.Jobs.Resume(ctx, r.PathValue("id"))
+	if stored.AccountID != "" {
+		if _, ok := s.cfg.Store.Account(stored.AccountID); !ok {
+			writeError(w, http.StatusNotFound, "Диск этой загрузки отключён.")
+			return
+		}
+	}
+	job, err := s.cfg.Jobs.ResumeTo(ctx, stored.ID, dest)
+	if errors.Is(err, jobs.ErrLaunchUncertain) {
+		writeError(w, http.StatusConflict, "Не удалось подтвердить, что прошлая попытка остановлена. Проверьте связь с движком и повторите.")
+		return
+	}
 	if errors.Is(err, jobs.ErrConflict) {
-		writeError(w, http.StatusConflict, "Это скачивание нельзя продолжить: оно уже идёт, завершено или остановлено.")
+		writeError(w, http.StatusConflict, "Не удалось продолжить. Проверьте состояние загрузки и выберите свободную папку.")
 		return
 	}
 	if errors.Is(err, jobs.ErrSourceNotFound) {
@@ -807,10 +860,10 @@ func (s *Server) handleResumeJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		s.fail(w, http.StatusBadGateway, "Не удалось продолжить скачивание. Возможно, облако отключено — подключите его заново.", err)
+		s.failJob(w, err, "Не удалось продолжить скачивание. Возможно, облако отключено — подключите его заново.")
 		return
 	}
-	writeJSON(w, http.StatusOK, job)
+	writeJSON(w, http.StatusOK, publicJob(job))
 }
 
 func (s *Server) handleCheckJob(w http.ResponseWriter, r *http.Request) {
@@ -826,7 +879,7 @@ func (s *Server) handleCheckJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		s.fail(w, http.StatusBadGateway, "Не удалось проверить файлы. Попробуйте ещё раз.", err)
+		s.failJob(w, err, "Не удалось проверить файлы. Попробуйте ещё раз.")
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
@@ -968,6 +1021,50 @@ func (s *Server) fail(w http.ResponseWriter, status int, msg string, err error) 
 		log.Printf("%s: %v", msg, err)
 	}
 	writeError(w, status, msg)
+}
+
+// failJob tells a local state failure from an engine failure. Store errors are
+// not an upstream outage: the user gets 500 and a short phrase, while the
+// technical cause (which may name a path) stays in the log.
+func (s *Server) failJob(w http.ResponseWriter, err error, message string) {
+	if isStoreFailure(err) {
+		s.fail(w, http.StatusInternalServerError, "Не удалось сохранить состояние. Обновите страницу и попробуйте снова.", err)
+		return
+	}
+	s.fail(w, http.StatusBadGateway, message, err)
+}
+
+// isStoreFailure reports whether err came from writing state.json rather than
+// from rclone. store.saveLocked wraps filesystem errors in *fs.PathError or
+// *os.LinkError, and an update of an unknown record returns os.ErrNotExist;
+// rclone failures are rc.APIError, network or context errors. Classifying the
+// error shape here keeps jobs and store untouched.
+func isStoreFailure(err error) bool {
+	if err == nil {
+		return false
+	}
+	// Engine transport and cancellation failures are never state writes.
+	// A dial to a missing unix socket wraps ENOENT, so the os.ErrNotExist
+	// check below would otherwise misclassify it as a broken state file.
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	// Use the concrete *net.OpError: *fs.PathError also implements net.Error
+	// through Timeout/Temporary, and a state-file failure must stay a store
+	// failure.
+	var opErr *net.OpError
+	if errors.As(err, &opErr) {
+		return false
+	}
+	var pathErr *fs.PathError
+	if errors.As(err, &pathErr) {
+		return true
+	}
+	var linkErr *os.LinkError
+	if errors.As(err, &linkErr) {
+		return true
+	}
+	return errors.Is(err, os.ErrNotExist)
 }
 
 func (s *Server) badRequest(w http.ResponseWriter, err error) {

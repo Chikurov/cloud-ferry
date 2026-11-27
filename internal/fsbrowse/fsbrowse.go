@@ -103,15 +103,19 @@ func Browse(roots []string, requested string) (Listing, error) {
 
 // ValidateDest checks a destination path the same way Browse does. It returns
 // the cleaned absolute path, or an error when the path is malformed, outside
-// every root, or reaches its root through a symlink. A root that is not mounted
-// goes through the lexical check only: os.Root cannot be opened, and browse
-// already reports that root as unavailable.
+// every root, reaches its root through a symlink, or the root itself is not
+// mounted. A missing tail inside an existing root is allowed because rclone
+// creates it; a missing root is not: writing there would fall into the parent
+// filesystem (or the container layer) instead of the intended mount.
 func ValidateDest(roots []string, dest string) (string, error) {
 	resolved, err := resolve(roots, dest, true)
 	if err != nil {
 		return "", err
 	}
-	resolved.close()
+	defer resolved.close()
+	if resolved.root == nil {
+		return "", fmt.Errorf("%w: %s", ErrRootUnavailable, resolved.rootPath)
+	}
 	return resolved.absolute, nil
 }
 
@@ -279,8 +283,9 @@ func (p resolvedPath) close() {
 // resolve maps requested to a root and walks its existing components through
 // os.Root, so browsing and destination validation reject the same paths. With
 // allowMissing, a destination that does not exist yet is accepted (rclone
-// creates it), and a root that is not mounted is accepted after the lexical
-// check because no os.Root can be opened.
+// creates it). A root that is not mounted is returned with root == nil, so the
+// caller decides whether that is acceptable: ValidateDest rejects it, while
+// ProbeDir can treat it as an empty directory.
 func resolve(roots []string, requested string, allowMissing bool) (resolvedPath, error) {
 	rootPath, rel, err := matchRoot(roots, requested)
 	if err != nil {

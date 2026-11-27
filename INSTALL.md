@@ -3,11 +3,7 @@
 От исходников до работающего приложения в community app store. Публикация в
 официальный `getumbrel/umbrel-apps` не требуется.
 
-> Состояние на 0.3.1: образ `ghcr.io/chikurov/cloud-ferry:0.3.1` опубликован,
-> digest `sha256:70cbd481…347d` закреплён в
-> `cloudferry-migrator/docker-compose.yml`, пакет GHCR публичный, репозиторий
-> `github.com/chikurov/cloud-ferry`. Для установки достаточно раздела
-> «Установка из store»; остальное — про выпуск следующей версии.
+> Чтобы запустить именно эту редакцию, соберите её из исходников по [инструкции standalone](deploy/standalone/README.md). Ниже описан отдельный процесс публикации пакета в App Store.
 
 ## Требования
 
@@ -234,6 +230,14 @@ make lint-images UMBREL_APPS=/tmp/umbrel-apps
 5. Откройте приложение на `http://umbrel.local:8741` и подключите Яндекс Диск
    (способы — в README).
 
+`api` проверяет корни назначения при старте fail closed: `/downloads` должен
+быть абсолютным существующим каталогом. Если `folderAccess` не смонтировал
+папку, контейнер завершится с ошибкой про mount, а не создаст каталог в слое
+контейнера. `DEST_ROOTS`, если задан, обязан содержать `/downloads`; пустой
+означает только `/downloads`. Создать отсутствующие корни можно только явно —
+`CF_CREATE_MISSING_ROOTS=true` или флагом `-create-missing-roots`; в Umbrel это
+маскирует ошибку mount, поэтому применяйте для локальной/custom-сборки.
+
 `umbrel-app-store.yml` имеет `id: cloudferry`; id приложения
 `cloudferry-migrator` начинается с `cloudferry-` — требование community store.
 
@@ -297,8 +301,17 @@ sudo docker logs --tail=100 <api|rclone>
 
 `permission denied` на томах — каталоги должны принадлежать uid 1000;
 `rclone не отвечает` — проверьте `*.sock` в `<app-data>/data/run` (stale-сокет
-удаляет `hooks/pre-start`); `api` в `unhealthy` при живом rclone — запустите
+удаляют `hooks/pre-start` и команда rclone при каждом старте контейнера);
+`api` в `unhealthy` при живом rclone — запустите
 `/usr/local/bin/cloudferry -healthcheck` вручную.
+
+- `DOWNLOADS_DIR ... is missing` — папка Downloads не смонтирована. Проверьте
+  `folderAccess` в Umbrel и `CF_DEST` в standalone; создание через
+  `CF_CREATE_MISSING_ROOTS=true` допустимо только для локальной/custom-сборки.
+- `DEST_ROOTS must include DOWNLOADS_DIR` — добавьте `/downloads` в
+  `DEST_ROOTS` или оставьте `DEST_ROOTS` пустым.
+- `DOWNLOADS_DIR ... must be an absolute path` — укажите абсолютный путь
+  (в контейнере это `/downloads`).
 
 ## Что не проверено в этой среде
 

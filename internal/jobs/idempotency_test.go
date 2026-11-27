@@ -77,7 +77,6 @@ func TestStartIdempotentConflictsOnOtherParameters(t *testing.T) {
 		{"other destination", Source{Path: "фото"}, "/downloads/other", "copy"},
 		{"other source", Source{Path: "документы"}, "/downloads/x", "copy"},
 		{"other files", Source{Path: "фото", Files: []string{"a.txt"}}, "/downloads/x", "copy"},
-		{"other mode", Source{Path: "фото"}, "/downloads/x", "sync"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

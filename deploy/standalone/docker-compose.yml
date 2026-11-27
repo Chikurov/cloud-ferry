@@ -4,8 +4,10 @@
 services:
   # rclone's rc server does not remove a stale unix socket: after an unclean
   # stop `net.Listen` fails with "address already in use" and rclone never comes
-  # up. This one-shot service clears the socket before rclone starts. In the
-  # Umbrel package the same job is done by hooks/pre-start.
+  # up. This one-shot service clears the socket when the whole stack starts; the
+  # rclone command below repeats the cleanup on every container restart, which
+  # is what Docker does after SIGKILL/OOM without re-running prepare or hooks.
+  # In the Umbrel package hooks/pre-start does the first part.
   prepare:
     image: rclone/rclone:1.76.0@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466
     entrypoint: ["/bin/sh", "-c"]
@@ -17,6 +19,8 @@ services:
   api:
     build:
       context: ../..
+      args:
+        VERSION: ${CF_BUILD_VERSION:-0.5.0}
     image: cloud-ferry:dev
     pull_policy: build
     restart: unless-stopped
@@ -29,8 +33,9 @@ services:
       RC_PASS: ${RC_PASS:?RC_PASS must be set in .env}
       DOWNLOADS_DIR: /downloads
       DEST_ROOTS: /downloads
-      CF_BASIC_USER: ${CF_BASIC_USER:-}
-      CF_BASIC_PASS: ${CF_BASIC_PASS:-}
+      CF_REQUIRE_BASIC: "true"
+      CF_BASIC_USER: ${CF_BASIC_USER:?CF_BASIC_USER must be set in .env}
+      CF_BASIC_PASS: ${CF_BASIC_PASS:?CF_BASIC_PASS must be set in .env}
       # Необязательно: своё OAuth-приложение Яндекса. С ним вход идёт по коду,
       # без ввода ID и секрета в интерфейсе.
       CF_YANDEX_CLIENT_ID: ${CF_YANDEX_CLIENT_ID:-}
@@ -55,7 +60,11 @@ services:
     image: rclone/rclone:1.76.0@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466
     restart: unless-stopped
     user: "1000:1000"
-    command: ["rcd"]
+    # The stale socket is removed on every container start, not only when
+    # compose starts the whole stack: Docker restarts rclone after SIGKILL/OOM
+    # on its own, and prepare does not run then. exec keeps signal handling.
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["rm -f /run/rclone/*.sock && exec rclone rcd"]
     environment:
       RCLONE_RC_ADDR: unix:///run/rclone/rclone.sock
       RCLONE_RC_USER: cloudferry

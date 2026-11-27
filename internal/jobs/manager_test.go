@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -68,6 +69,35 @@ func (f *fakeRC) CallWithPayloadError(ctx context.Context, method string, in, ou
 	return f.Call(ctx, method, in, out)
 }
 
+// StreamCall replays the configured response through the same field-by-field
+// path the real rc client uses, so Check's streaming count is covered.
+func (f *fakeRC) StreamCall(ctx context.Context, method string, in any, handle rc.StreamHandler) error {
+	var raw json.RawMessage
+	if err := f.Call(ctx, method, in, &raw); err != nil {
+		return err
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	tok, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	if delim, ok := tok.(json.Delim); !ok || delim != '{' {
+		return errors.New("response is not a JSON object")
+	}
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		key, _ := keyTok.(string)
+		if err := handle(key, dec); err != nil {
+			return err
+		}
+	}
+	_, err = dec.Token()
+	return err
+}
+
 // setStat makes operations/stat answer for one cloud path. A nil item means
 // the path does not exist; {"IsDir": ...} tells a folder from a file.
 func (f *fakeRC) setStat(remote string, item map[string]any) {
@@ -77,6 +107,16 @@ func (f *fakeRC) setStat(remote string, item map[string]any) {
 		f.statItems = map[string]any{}
 	}
 	f.statItems[remote] = item
+}
+
+// setResponse replaces the answer of one rc method.
+func (f *fakeRC) setResponse(method string, response any) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.responses == nil {
+		f.responses = map[string]any{}
+	}
+	f.responses[method] = response
 }
 
 // inputFor returns the recorded input of the last call to method.
@@ -497,7 +537,7 @@ func TestFailedJobStoresFileList(t *testing.T) {
 	}
 }
 
-func TestStopFallsBackToLocalCancel(t *testing.T) {
+func TestStopKeepsRunningWhenEngineUnreachable(t *testing.T) {
 	manager, fake, st := newTestManager(t)
 	fake.errors = map[string]error{"job/stop": errors.New("connection refused")}
 	if err := st.AddJob(store.Job{
@@ -507,15 +547,11 @@ func TestStopFallsBackToLocalCancel(t *testing.T) {
 		t.Fatalf("add job: %v", err)
 	}
 
-	warning, err := manager.Stop(context.Background(), "j1")
-	if err != nil {
-		t.Fatalf("stop: %v", err)
-	}
-	if warning == "" {
-		t.Fatal("expected a warning about rclone")
+	if _, err := manager.Stop(context.Background(), "j1"); err == nil {
+		t.Fatal("expected stop failure")
 	}
 	stored, _ := st.Job("j1")
-	if stored.Status != store.StatusCanceled {
+	if stored.Status != store.StatusRunning {
 		t.Fatalf("status = %q", stored.Status)
 	}
 }
@@ -654,7 +690,7 @@ func TestNextPollDelayDoublesAndCaps(t *testing.T) {
 }
 
 func TestPollDoesNotOverwriteCanceledJob(t *testing.T) {
-	manager, _, st := newTestManager(t)
+	manager, fake, st := newTestManager(t)
 	stale := store.Job{
 		ID: "j1", Status: store.StatusRunning, RcloneJobID: 7, Group: "migrate/j1",
 		Source: "cf_a1:", Dest: "/downloads/yandex",
@@ -662,10 +698,15 @@ func TestPollDoesNotOverwriteCanceledJob(t *testing.T) {
 	if err := st.AddJob(stale); err != nil {
 		t.Fatalf("add: %v", err)
 	}
+	// Stop asks the engine to stop a live job: the status is not finished yet.
+	fake.responses["job/status"] = map[string]any{"finished": false}
 	if _, err := manager.Stop(context.Background(), "j1"); err != nil {
 		t.Fatalf("stop: %v", err)
 	}
 
+	// A stale poll still sees the old attempt finishing. It must not turn the
+	// user's cancellation into "done".
+	fake.responses["job/status"] = map[string]any{"finished": true, "success": true}
 	manager.pollOne(context.Background(), stale)
 
 	stored, _ := st.Job("j1")
@@ -993,8 +1034,8 @@ func TestStartFilesWithFoldersKeepsBothRuleSets(t *testing.T) {
 func TestStartSyncWithFilesRejected(t *testing.T) {
 	manager, fake, st := newTestManager(t)
 	_, err := manager.Start(context.Background(), store.Account{ID: "a1", Remote: "cf_a1"}, Source{Files: []string{"a.txt"}}, "/downloads/yandex", "sync")
-	if !errors.Is(err, ErrSyncWithFiles) {
-		t.Fatalf("err = %v, want ErrSyncWithFiles", err)
+	if !errors.Is(err, ErrInvalidMode) {
+		t.Fatalf("err = %v, want ErrInvalidMode", err)
 	}
 	if got := fake.count("operations/stat"); got != 0 {
 		t.Fatalf("operations/stat calls = %d, want 0: a rejected mode must not be verified", got)
@@ -1539,8 +1580,13 @@ func TestPollFinalisesFailedJobWithEngineErrorPayload(t *testing.T) {
 	if stored.Status != store.StatusFailed {
 		t.Fatalf("status = %q, want failed", stored.Status)
 	}
-	if !strings.Contains(stored.Error, "503") {
-		t.Fatalf("error = %q, want the engine reason", stored.Error)
+	if !strings.Contains(stored.ErrorDetail, "503") {
+		t.Fatalf("errorDetail = %q, want the engine reason", stored.ErrorDetail)
+	}
+	for _, leak := range []string{"failed to open", "503", "service unavailable"} {
+		if strings.Contains(strings.ToLower(stored.Error), leak) {
+			t.Fatalf("job.error exposes raw engine text: %q", stored.Error)
+		}
 	}
 }
 

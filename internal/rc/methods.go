@@ -17,11 +17,16 @@ var ErrMethodNotAllowed = errors.New("rc method not allowed")
 // config/unlock, operations/getfile, operations/uploadfile, operations/purge,
 // mount/*, serve/*, vfs/*, debug/*, backend/command.
 var allowedMethods = map[string]struct{}{
-	// jobs
+	// jobs. sync/sync is absent on purpose: it deletes destination files that
+	// are not in the source. Transfers only copy, so nothing is removed
+	// from Yandex Disk or from the download folder.
 	"sync/copy":  {},
-	"sync/sync":  {},
 	"job/status": {},
 	"job/stop":   {},
+	// job/stopgroup stops every job of one transfer attempt. The app uses the
+	// attempt id as rclone's _group, so a launch whose answer was lost can be
+	// cancelled without knowing its job id.
+	"job/stopgroup": {},
 
 	// progress
 	"core/stats":   {},

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -198,6 +199,13 @@ func (s *Server) handleSystem(w http.ResponseWriter, r *http.Request) {
 	}
 	roots := make([]root, 0, len(s.cfg.DestRoots))
 	for _, destPath := range s.cfg.DestRoots {
+		// disk.Usage walks up to the nearest existing parent. For a root that
+		// disappeared after startup that would report the parent filesystem,
+		// so an absent root is skipped instead of showing a deceptive number.
+		info, err := os.Stat(destPath)
+		if err != nil || !info.IsDir() {
+			continue
+		}
 		free, total, err := disk.Usage(destPath)
 		if err != nil {
 			continue

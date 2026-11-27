@@ -2,7 +2,9 @@ package rc
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -196,5 +198,97 @@ func TestCallWithPayloadErrorKeepsErrorField(t *testing.T) {
 	var apiErr *APIError
 	if !errors.As(err, &apiErr) {
 		t.Fatalf("plain Call error = %v, want APIError", err)
+	}
+}
+
+func TestStreamCallCountsResponseLargerThanBufferedLimit(t *testing.T) {
+	// The match list is deliberately larger than maxResponseBytes: a buffered
+	// Call must reject it, while StreamCall counts it without keeping it.
+	entry := `"` + strings.Repeat("a", 100) + `",`
+	const items = 350_000
+	body := `{"hashType":"md5","match":[` + strings.Repeat(entry, items) + `"end"],"differ":["bad"],"success":false}`
+	if int64(len(body)) <= maxResponseBytes {
+		t.Fatalf("test body is %d bytes, want more than %d", len(body), maxResponseBytes)
+	}
+
+	socket := fakeServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, body)
+	})
+	client := NewClient(socket, "", "")
+
+	var buffered struct {
+		Match []string `json:"match"`
+	}
+	if err := client.Call(context.Background(), "operations/check", nil, &buffered); !errors.Is(err, ErrResponseTooLarge) {
+		t.Fatalf("buffered call error = %v, want ErrResponseTooLarge", err)
+	}
+
+	matched := 0
+	hashType := ""
+	err := client.StreamCall(context.Background(), "operations/check", map[string]any{"match": true}, func(key string, dec *json.Decoder) error {
+		switch key {
+		case "hashType":
+			return dec.Decode(&hashType)
+		case "match":
+			tok, err := dec.Token()
+			if err != nil {
+				return err
+			}
+			if delim, ok := tok.(json.Delim); !ok || delim != '[' {
+				return errors.New("match is not an array")
+			}
+			for dec.More() {
+				var value string
+				if err := dec.Decode(&value); err != nil {
+					return err
+				}
+				matched++
+			}
+			_, err = dec.Token()
+			return err
+		default:
+			var value any
+			return dec.Decode(&value)
+		}
+	})
+	if err != nil {
+		t.Fatalf("stream call: %v", err)
+	}
+	if matched != items+1 {
+		t.Fatalf("matched = %d, want %d", matched, items+1)
+	}
+	if hashType != "md5" {
+		t.Fatalf("hashType = %q", hashType)
+	}
+}
+
+func TestStreamCallSurfacesNon200(t *testing.T) {
+	socket := fakeServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"error":"boom"}`))
+	})
+	client := NewClient(socket, "", "")
+	err := client.StreamCall(context.Background(), "operations/check", nil, func(string, *json.Decoder) error { return nil })
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.Status != http.StatusInternalServerError {
+		t.Fatalf("stream call error = %v, want a 500 APIError", err)
+	}
+}
+
+func TestStreamCallRejectsDisallowedMethod(t *testing.T) {
+	client := NewClient(filepath.Join(t.TempDir(), "missing.sock"), "", "")
+	err := client.StreamCall(context.Background(), "job/list", nil, func(string, *json.Decoder) error { return nil })
+	if !errors.Is(err, ErrMethodNotAllowed) {
+		t.Fatalf("err = %v, want ErrMethodNotAllowed", err)
+	}
+}
+
+func TestJobStopgroupIsAllowed(t *testing.T) {
+	if !Allowed("job/stopgroup") {
+		t.Fatal("job/stopgroup must be in the allowlist: launch cleanup depends on it")
+	}
+	if !Allowed("job/stop") {
+		t.Fatal("job/stop must stay in the allowlist")
 	}
 }
