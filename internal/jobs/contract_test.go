@@ -148,6 +148,69 @@ func TestStopWhileLaunchInFlightStopsOrphanTransfer(t *testing.T) {
 	}
 }
 
+// The UI promises that files already in the destination are not overwritten.
+// Copy alone still rewrites an existing file whose content changed, so the
+// launch request must carry rclone's --ignore-existing through _config. This
+// pins the wiring from Start to the fake engine.
+func TestStartKeepsExistingDestinationFiles(t *testing.T) {
+	manager, fake, _ := newTestManager(t)
+	account := store.Account{ID: "a1", Name: "Яндекс", Remote: "cf_a1"}
+
+	if _, err := manager.Start(context.Background(), account, Source{Path: "/фото"}, t.TempDir(), "copy"); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+
+	call := fake.inputFor(t, "sync/copy")
+	config, ok := call["_config"].(map[string]any)
+	if !ok {
+		t.Fatalf("_config missing from the launch request: %#v", call)
+	}
+	if got, ok := config["IgnoreExisting"].(bool); !ok || !got {
+		t.Fatalf("IgnoreExisting = %#v, want true so existing files stay untouched", config["IgnoreExisting"])
+	}
+}
+
+// A resume continues the same download, so rclone must be allowed to update a
+// file that is already in the destination: a partly copied or changed file has
+// to be completed instead of being skipped. Keeping IgnoreExisting on the
+// resume path would silently drop those files and the job could still finish as
+// done. The flag belongs to a new start only.
+func TestIgnoreExistingAppliesOnlyToNewStart(t *testing.T) {
+	manager, fake, st := newTestManager(t)
+	account := store.Account{ID: "a1", Name: "Яндекс", Remote: "cf_a1"}
+
+	if _, err := manager.Start(context.Background(), account, Source{Path: "/фото"}, t.TempDir(), "copy"); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	startConfig, ok := fake.inputFor(t, "sync/copy")["_config"].(map[string]any)
+	if !ok {
+		t.Fatalf("_config missing from the start request")
+	}
+	if got, ok := startConfig["IgnoreExisting"].(bool); !ok || !got {
+		t.Fatalf("start IgnoreExisting = %#v, want true so existing files stay untouched", startConfig["IgnoreExisting"])
+	}
+
+	paused := store.Job{
+		ID: "task", AccountID: account.ID, Source: "cf_a1:", Mode: "copy",
+		Dest: t.TempDir(), Status: store.StatusCanceled, Group: "old",
+	}
+	if err := st.AddJob(paused); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.ResumeTo(context.Background(), paused.ID, ""); err != nil {
+		t.Fatalf("resume: %v", err)
+	}
+	resumeConfig, ok := fake.inputFor(t, "sync/copy")["_config"].(map[string]any)
+	if !ok {
+		t.Fatalf("_config missing from the resume request")
+	}
+	if got, present := resumeConfig["IgnoreExisting"]; present {
+		if enabled, ok := got.(bool); !ok || enabled {
+			t.Fatalf("resume IgnoreExisting = %#v, want the key absent or false", got)
+		}
+	}
+}
+
 // The transfer limit is only useful when the launch request actually carries it:
 // the review regression covered the formula, this pins the wiring into _config.
 // With a measurable destination the limit is always set, even though the formula

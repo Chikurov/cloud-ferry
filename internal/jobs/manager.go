@@ -892,7 +892,8 @@ func (m *Manager) ResumeTo(ctx context.Context, id, destination string) (store.J
 	// A new attempt gets a fresh error grace period: a status error recorded
 	// before the pause must not interrupt the resumed transfer immediately.
 	m.resetStatusError(id)
-	if err := m.launchQueued(ctx, job); err != nil {
+	// Resume must let rclone update existing files instead of skipping them.
+	if err := m.resumeQueued(ctx, job); err != nil {
 		switch {
 		case errors.Is(err, errJobNotQueued):
 			return store.Job{}, ErrConflict
@@ -907,15 +908,30 @@ func (m *Manager) ResumeTo(ctx context.Context, id, destination string) (store.J
 	return updated, nil
 }
 
-// launchQueued starts the engine job for a record that is still queued. Stop
-// can cancel the record between its creation and the engine call, and a
-// canceled download must not transfer anything: the status is re-read under
-// createMu right before launching. The attempt is marked launch-uncertain
-// before the engine call, so a crash or a lost answer can never look like "no
-// transfer was started". A stop that lands while the engine call is already in
-// flight is caught by markRunning, which stops the fresh engine job instead of
-// attaching it to the canceled record.
+// launchQueued starts the engine job for a new download: files that already
+// exist in the destination stay untouched.
 func (m *Manager) launchQueued(ctx context.Context, job store.Job) error {
+	return m.launchQueuedWith(ctx, job, true)
+}
+
+// resumeQueued starts the engine job of a resumed attempt. Unlike a new
+// download it must not skip existing destination files: a file that was only
+// partly copied or changed has to be updated by rclone, otherwise the resume
+// would silently drop the difference and could still finish as done.
+func (m *Manager) resumeQueued(ctx context.Context, job store.Job) error {
+	return m.launchQueuedWith(ctx, job, false)
+}
+
+// launchQueuedWith starts the engine job for a record that is still queued.
+// ignoreExisting is only set for a new download, never for a resume. Stop can
+// cancel the record between its creation and the engine call, and a canceled
+// download must not transfer anything: the status is re-read under createMu
+// right before launching. The attempt is marked launch-uncertain before the
+// engine call, so a crash or a lost answer can never look like "no transfer was
+// started". A stop that lands while the engine call is already in flight is
+// caught by markRunning, which stops the fresh engine job instead of attaching
+// it to the canceled record.
+func (m *Manager) launchQueuedWith(ctx context.Context, job store.Job, ignoreExisting bool) error {
 	ready := false
 	if err := m.createSerialized(func() error {
 		current, ok := m.store.Job(job.ID)
@@ -950,7 +966,7 @@ func (m *Manager) launchQueued(ctx context.Context, job store.Job) error {
 
 	defer m.endLaunch(job.ID)
 
-	rcloneJobID, executeID, err := m.launch(ctx, job)
+	rcloneJobID, executeID, err := m.launch(ctx, job, ignoreExisting)
 	if err != nil {
 		// The answer may have been lost after rclone accepted the call, so the
 		// engine job may be running. Stop every job of this attempt; only a
@@ -1078,7 +1094,7 @@ func (m *Manager) Stop(ctx context.Context, id string) (string, error) {
 	return "", ErrConflict
 }
 
-func (m *Manager) launch(ctx context.Context, job store.Job) (int64, string, error) {
+func (m *Manager) launch(ctx context.Context, job store.Job, ignoreExisting bool) (int64, string, error) {
 	// Always copy, including a job stored earlier as sync. sync/sync would
 	// delete destination files that are not in the cloud selection.
 	method := "sync/copy"
@@ -1087,6 +1103,14 @@ func (m *Manager) launch(ctx context.Context, job store.Job) (int64, string, err
 		"Transfers": m.opts.Transfers,
 		"Checkers":  m.opts.Checkers,
 		"TpsLimit":  m.opts.TpsLimit,
+	}
+	if ignoreExisting {
+		// A new download must keep files that already exist in the destination:
+		// copy would otherwise overwrite an existing file whose content changed,
+		// so skip every destination file that already exists. A resume leaves
+		// this off, so rclone updates a partly copied or changed file and the
+		// restart actually downloads the difference instead of skipping it.
+		config["IgnoreExisting"] = true
 	}
 	// Leave a tenth of the destination free: rclone stops gracefully when the
 	// limit is reached instead of failing every remaining file with ENOSPC.
