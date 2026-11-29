@@ -173,6 +173,7 @@ let flowSourceAll = false;
 let flowShowExisting = true;
 let flowDest = '';
 let flowBusy = false;
+let flowLaunchAbort = null;
 let flowOpener = null;
 /* 'dest' | 'source' — шаг открыт по «Изменить» из проверки и возвращает
    обратно, не пересобирая сценарий с первого шага. */
@@ -934,7 +935,7 @@ function showSetup() {
   yandexAuth.available = yandexAvailable;
   yandexAuth.managed = false;
   wizard = {
-    method: 'webdav',
+    method: 'yandex',
     accountID: '',
     login: '',
     fields: {},
@@ -4385,6 +4386,8 @@ async function startTransfer() {
   /* Тот же выбор — тот же ключ: повтор после потери ответа не создаст вторую
      задачу. Смена выбора или успешный старт дают новый ключ. */
   const token = launchToken(flowPreflightKey());
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  flowLaunchAbort = controller;
   flowBusy = true;
   folder.status = 'Запускаем…';
   renderFlowFooter();
@@ -4394,17 +4397,18 @@ async function startTransfer() {
     primary.setAttribute('aria-label', 'Запускаем скачивание');
   }
   if (back) back.setAttribute('aria-disabled', 'true');
-  if (dialog) {
-    dialog.setAttribute('aria-busy', 'true');
-    setDialogCancelBlocked(dialog, true);
-  }
+  if (dialog) dialog.setAttribute('aria-busy', 'true');
   let result = null;
   let failure = null;
   try {
-    result = await createJob(account, selection, destPath, token);
+    result = await createJob(account, selection, destPath, token, controller ? controller.signal : undefined);
   } catch (error) {
     failure = error;
   }
+  /* Закрытие окна отменяет ожидание запуска. Сервер мог уже принять задачу:
+     она появится в списке после следующего обновления. */
+  if (failure && failure.kind === 'aborted') return;
+  if (!dialog || !dialog.open) return;
   if (!failure) {
     finishTransfer(dialog, sourcePaths, sourceFiles, destPath, facts, replayedAnswer(result));
     return;
@@ -4428,7 +4432,7 @@ async function startTransfer() {
   for (let attempt = 0; attempt < START_RETRY_ATTEMPTS; attempt += 1) {
     await new Promise((resolve) => setTimeout(resolve, START_RETRY_DELAY * (attempt + 1)));
     try {
-      result = await createJob(account, selection, destPath, token);
+      result = await createJob(account, selection, destPath, token, controller ? controller.signal : undefined);
     } catch (error) {
       failure = error;
       if (idempotencyConflict(error)) {
@@ -4484,9 +4488,10 @@ function resetLaunchToken() {
 }
 
 /* POST /api/jobs с ключом. meta отличает 201 (создано) от 200 (повтор). */
-async function createJob(account, selection, destPath, token) {
+async function createJob(account, selection, destPath, token, signal) {
   return api('/api/jobs', {
     method: 'POST',
+    signal,
     timeout: API_TIMEOUT.mutate,
     meta: true,
     body: JSON.stringify({
@@ -4524,6 +4529,7 @@ function releaseStart() {
   const back = $('#folder-back');
   const dialog = $('#folder-dialog');
   flowBusy = false;
+  flowLaunchAbort = null;
   folder.status = '';
   if (primary) {
     setBusy(primary, false);
@@ -4555,10 +4561,17 @@ function finishTransfer(dialog, sourcePaths, sourceFiles, destPath, facts, repla
 
 /* --- закрытие ------------------------------------------------------------- */
 
+function abortFlowLaunch() {
+  if (flowLaunchAbort) {
+    try { flowLaunchAbort.abort(); } catch { /* уже завершён */ }
+    flowLaunchAbort = null;
+  }
+}
+
 function requestCloseFlow() {
   const dialog = $('#folder-dialog');
   if (!dialog || !dialog.open) return;
-  if (flowBusy) return;
+  abortFlowLaunch();
   /* Закрытие X/Esc не очищает черновик: выбор шага 2 сохраняем в модуле. */
   if (folder.context === 'flow-source') {
     const tree = $('#flow-source-tree');
@@ -4581,6 +4594,13 @@ function finishFolderDialog() {
   resumeAfterDialog();
   if (!folder || folder.finished) return;
   folder.finished = true;
+  flowBusy = false;
+  flowLaunchAbort = null;
+  const primary = $('#folder-choose');
+  if (primary) {
+    setBusy(primary, false);
+    primary.removeAttribute('aria-label');
+  }
   cancelPreflight();
   const opener = folder.opener;
   cancelCloudFiles();
@@ -4887,7 +4907,6 @@ function closeDialog(dialog) {
   if (!dialog || !dialog.open) return false;
   if (dialog.id === 'exit-dialog' && exitBusy) return false;
   if (dialog.id === 'folder-dialog') {
-    if (flowBusy) return false;
     requestCloseFlow();
     return true;
   }
@@ -4932,8 +4951,7 @@ $('#exit-dialog')?.addEventListener('cancel', (event) => {
 /* Esc: сначала закрывает открытую форму создания папки, затем диалог.
    Во время запуска задачи Esc игнорируется (X/«Назад» — aria-disabled). */
 function handleFlowEscape() {
-  if (flowBusy) return;
-
+  abortFlowLaunch();
   if (folder.confirmPath) {
     cancelFolderConfirm(folder.confirmPath);
     return;
