@@ -104,6 +104,7 @@ let yandexAuth = {
   tickTimer: null,
 };
 const jobActionBusy = new Set();
+const jobFilesCache = new Map();
 /* Задачи, которые пользователь продолжил в этой сессии: в очереди карточка
    говорит «Продолжаем…», а не «Начинается». */
 const resumedJobs = new Set();
@@ -387,7 +388,7 @@ function formatWhen(value) {
   if (!day || !month) return '';
   return `${day}\u00A0${month}${hour ? `, ${hour}:${minute}` : ''}`;
 }
-const cloudApiPath = (value) => String(value ?? '').trim().replace(/^\/+|\/+$/g, '');
+const cloudApiPath = (value) => String(value ?? '').replace(/^\/+|\/+$/g, '');
 /* Только отображение: API хранит свой формат, интерфейс всегда показывает «/». */
 const displayPath = (value) => String(value ?? '').replace(/\\/g, '/');
 const displayCloudPath = (value) => {
@@ -2055,9 +2056,10 @@ function renderAccountCell() {
   if (accountNeedsReauth(account)) cloudUsage = null;
   login.textContent = accountLabel(account);
   const picker = $('#drive-picker');
+  const pickerWrap = $('#drive-picker-wrap');
   const multiple = state.accounts.length > 1;
   login.hidden = multiple;
-  picker.hidden = !multiple;
+  pickerWrap.hidden = !multiple;
   if (multiple) updateDriveOptions(picker, account.id);
   $('#drive-provider').hidden = !multiple && login.textContent === 'Яндекс Диск';
 }
@@ -2349,7 +2351,14 @@ function homeMarkup() {
   return `
     <section class="drive-row" aria-labelledby="account-cell-login">
       <span class="drive-symbol">${icon('cloud')}</span>
-      <div class="drive-name"><h2 id="account-cell-login"></h2><select id="drive-picker" aria-label="Активный диск" hidden></select><small id="drive-provider">Яндекс Диск</small></div>
+      <div class="drive-name">
+        <h2 id="account-cell-login"></h2>
+        <div class="drive-picker-wrap" id="drive-picker-wrap" hidden>
+          <select id="drive-picker" aria-label="Активный диск. Нажмите, чтобы переключить"></select>
+          ${icon('chevron', 'drive-picker-caret')}
+        </div>
+        <small id="drive-provider">Яндекс Диск</small>
+      </div>
       <button class="btn btn--primary" id="flow-start" type="button" data-action="start-flow">${icon('transfer')}Скачать</button>
       <details class="drive-menu"><summary aria-label="Действия с диском" title="Действия с диском">•••</summary>
         <div class="drive-pop"><button type="button" data-action="exit">Выйти из аккаунта</button></div>
@@ -2372,6 +2381,9 @@ function emptyMarkup() {
 function render() {
   const app = $('#app-view');
   if (!app || app.hidden) return;
+  /* История задач вытесняется на сервере: кэш панели исчезнувшей задачи
+     больше некому показать, а её таймер должен остановиться. */
+  pruneJobFilesCache(state.jobs);
   renderHeader();
   const account = currentAccount();
   if ($('#folder-dialog').open && folder.accountID !== account?.id && !flowBusy) {
@@ -2791,7 +2803,9 @@ function showFlowStep(context) {
       flowPreflight = { key, status: 'idle', data: null, error: null, seq: 0, controller: null, startedAt: 0 };
     }
     renderFlow();
-    ensurePreflight();
+    /* Кэш ready-ответа не должен скрывать, что папка уже изменилась: новый
+       вход на шаг проверки всегда перепроверяет назначение. */
+    ensurePreflight({ recheck: true });
     flowAnnounce('Перед скачиванием');
   } else {
     renderFlow();
@@ -3753,7 +3767,9 @@ function normalizeCloudFiles(data) {
   const files = [];
   for (const raw of Array.isArray(data && data.files) ? data.files : []) {
     if (!raw) continue;
-    const name = String(raw.name || '').trim();
+    /* Имя не обрезаем: хвостовой пробел — часть пути на Диске, иначе
+       выберется и скачается другой файл. Отбрасываем только пустое имя. */
+    const name = raw.name == null ? '' : String(raw.name);
     if (!name) continue;
     files.push({ name, size: raw.size, modified: raw.modified || '' });
   }
@@ -4088,6 +4104,7 @@ function flowToReview() {
   }
   syncSelectionFromFolder();
   folder.alert = '';
+  clearReviewError();
   flowEditing = '';
 
   showFlowStep('flow-review');
@@ -4128,7 +4145,7 @@ function cancelPreflight() {
 /* Автоматическая оценка при входе на шаг 3. Повторный вызов того же ключа не
    создаёт второй запрос; поздние ответы отбрасываются по seq/ключу. Смена
    выбора отменяет ожидание старого ответа и запускает новый расчёт. */
-function ensurePreflight({ retry = false } = {}) {
+function ensurePreflight({ retry = false, recheck = false } = {}) {
   if (folder.context !== 'flow-review') return;
   const account = currentAccount();
   if (!account) return;
@@ -4138,7 +4155,8 @@ function ensurePreflight({ retry = false } = {}) {
     flowPreflight = { key, status: 'idle', data: null, error: null, seq: 0, controller: null, startedAt: 0 };
   }
   if (flowPreflight.status === 'loading') return;
-  if (!retry && flowPreflight.status === 'ready') return;
+  if (!retry && !recheck && flowPreflight.status === 'ready') return;
+  clearReviewError();
   if (flowPreflight.controller) cancelPreflight();
   const seq = flowPreflight.seq + 1;
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
@@ -4190,6 +4208,7 @@ function ensurePreflight({ retry = false } = {}) {
       controller: null,
       startedAt,
     };
+    if (!failure) clearReviewError();
     if (folder.context === 'flow-review' && !folder.finished) {
       renderReview();
       renderFlowFooter();
@@ -4227,7 +4246,7 @@ function estimateView() {
   const files = Math.max(0, Number(data.files) || 0);
   const bytes = Math.max(0, Number(data.bytes) || 0);
   const free = Math.max(0, Number(data.free) || 0);
-  return { kind: data.fits === false ? 'nofit' : 'ready', files, bytes, free, partialEstimate: !!data.partialEstimate };
+  return { kind: data.fits === false ? 'nofit' : 'ready', files, bytes, free, partialEstimate: !!data.partialEstimate, destNonEmpty: !!data.destNonEmpty };
 }
 
 function estimateShortage(view) {
@@ -4294,6 +4313,24 @@ function destinationInUse(path) {
   });
 }
 
+/* Ошибка проверки не блокирует запуск: безопаснее предупредить, что папку
+   могло не получиться проверить, чем скрыть это. */
+function reviewFolderNotice(view) {
+  if (view.kind === 'error') {
+    return `<div class="review-notice" role="status">
+      <strong>Не удалось проверить папку сохранения.</strong>
+      Возможно, в ней уже есть файлы. Существующие файлы не будут перезаписаны — скачивание можно запустить.
+    </div>`;
+  }
+  if (view.destNonEmpty) {
+    return `<div class="review-notice" role="status">
+      <strong>Папка уже содержит файлы.</strong>
+      Существующие файлы не будут перезаписаны. Для чистой копии выберите другую папку или перенесите старые файлы.
+    </div>`;
+  }
+  return '';
+}
+
 function renderReview() {
   const body = $('#review-body');
   if (!body || folder.context !== 'flow-review') return;
@@ -4328,7 +4365,8 @@ function renderReview() {
         <dt>Объём выбора</dt>
         <dd class="review-estimate">${estimateValueMarkup()}</dd>
       </div>
-    </dl>`;
+    </dl>
+    ${reviewFolderNotice(view)}`;
   let target = focusSelector ? body.querySelector(focusSelector) : null;
   if (!target && focusSelector === '#review-retry') target = body.querySelector('#review-estimate');
   if (target && !target.disabled) target.focus({ preventScroll: true });
@@ -4387,6 +4425,10 @@ async function startTransfer() {
      задачу. Смена выбора или успешный старт дают новый ключ. */
   const token = launchToken(flowPreflightKey());
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  /* Поколение запуска: закрытие окна или новый вход создают другую сессию
+     диалога. Ответ старого запроса не должен закрывать новый диалог. */
+  const session = folder;
+  const launchStale = () => folder !== session || !dialog || !dialog.open;
   flowLaunchAbort = controller;
   flowBusy = true;
   folder.status = 'Запускаем…';
@@ -4407,8 +4449,11 @@ async function startTransfer() {
   }
   /* Закрытие окна отменяет ожидание запуска. Сервер мог уже принять задачу:
      она появится в списке после следующего обновления. */
-  if (failure && failure.kind === 'aborted') return;
-  if (!dialog || !dialog.open) return;
+  if (failure && failure.kind === 'aborted') {
+    if (!launchStale()) releaseStart();
+    return;
+  }
+  if (launchStale()) return;
   if (!failure) {
     finishTransfer(dialog, sourcePaths, sourceFiles, destPath, facts, replayedAnswer(result));
     return;
@@ -4431,10 +4476,16 @@ async function startTransfer() {
   flowAnnounce('Проверяем, началось ли скачивание');
   for (let attempt = 0; attempt < START_RETRY_ATTEMPTS; attempt += 1) {
     await new Promise((resolve) => setTimeout(resolve, START_RETRY_DELAY * (attempt + 1)));
+    if (launchStale()) return;
     try {
       result = await createJob(account, selection, destPath, token, controller ? controller.signal : undefined);
     } catch (error) {
       failure = error;
+      if (failure && failure.kind === 'aborted') {
+        if (!launchStale()) releaseStart();
+        return;
+      }
+      if (launchStale()) return;
       if (idempotencyConflict(error)) {
         resetLaunchToken();
         releaseStart();
@@ -4448,9 +4499,11 @@ async function startTransfer() {
       }
       continue;
     }
+    if (launchStale()) return;
     finishTransfer(dialog, sourcePaths, sourceFiles, destPath, facts, replayedAnswer(result));
     return;
   }
+  if (launchStale()) return;
   releaseStart();
   reviewError('Не удалось подтвердить запуск. Проверьте «Сейчас»: возможно, задача уже началась.');
 }
@@ -4584,6 +4637,9 @@ function requestCloseFlow() {
 function forceCloseFolderDialog() {
   const dialog = $('#folder-dialog');
   if (!dialog) return;
+  /* Смена hash и смена аккаунта закрывают окно так же, как X: ожидание
+     запуска больше никому не нужно. */
+  abortFlowLaunch();
   if (dialog.open) dialog.close();
   finishFolderDialog();
 }
@@ -4600,6 +4656,17 @@ function finishFolderDialog() {
   if (primary) {
     setBusy(primary, false);
     primary.removeAttribute('aria-label');
+  }
+  /* Окно могли закрыть посреди запуска: снимаем busy-следы, иначе «Назад»
+     остаётся aria-disabled с pointer-events:none в следующей сессии. */
+  const back = $('#folder-back');
+  if (back) {
+    back.removeAttribute('aria-disabled');
+    back.disabled = false;
+  }
+  if (dialog) {
+    dialog.removeAttribute('aria-busy');
+    setDialogCancelBlocked(dialog, false);
   }
   cancelPreflight();
   const opener = folder.opener;
@@ -4657,6 +4724,468 @@ function flowBackAction() {
   }
 }
 
+/* --- список файлов задания ------------------------------------------------ */
+
+const JOB_FILES_PAGE = 100;
+const JOB_FILES_REFRESH_MS = 5000;
+const JOB_FILE_STATES = new Set(['done', 'active', 'pending']);
+const JOB_FILE_STATE_META = {
+  done: { mark: icon('check'), label: 'Загружен' },
+  active: { mark: '<span class="job-file-spinner"></span>', label: 'Загружается' },
+  pending: { mark: '<span class="job-file-dot"></span>', label: 'Ожидает' },
+};
+
+/* Состояние списка живёт в кэше по id: перерисовка карточки не теряет
+   загруженные страницы, прокрутку и открытую панель. */
+function jobFilesEntry(id) {
+  let entry = jobFilesCache.get(id);
+  if (!entry) {
+    entry = {
+      status: 'idle', /* idle | loading | ready | error */
+      error: '',
+      moreError: '',
+      files: [],
+      byPath: new Map(),
+      pages: [],
+      nextOffset: 0,
+      total: null,
+      hasMore: false,
+      truncated: false,
+      partial: false,
+      open: false,
+      loadingMore: false,
+      refreshInFlight: false,
+      refreshedDone: false,
+      seq: 0,
+      timer: null,
+    };
+    jobFilesCache.set(id, entry);
+  }
+  return entry;
+}
+
+function jobFilesLive(job) {
+  return !!job && (job.status === 'queued' || job.status === 'running');
+}
+
+/* Финальный refresh нужен любому терминальному статусу: последний опрос мог
+   застать файл в active, а задача уже не изменится. */
+function jobFilesTerminal(job) {
+  return !!job && (job.status === 'done' || PAUSED_STATUSES.includes(job.status));
+}
+
+function jobFilesJob(id) {
+  return state.jobs.find((job) => job.id === id) || null;
+}
+
+function jobFilesPanel(id) {
+  const row = document.querySelector(`#job-list .job-row[data-id="${cssEscape(id)}"]`);
+  return row ? row.querySelector('.job-files') : null;
+}
+
+function fetchJobFilesPage(id, offset, limit) {
+  const query = `offset=${encodeURIComponent(offset)}&limit=${encodeURIComponent(limit)}`;
+  return api(`/api/jobs/${encodeURIComponent(id)}/files?${query}`, { timeout: API_TIMEOUT.folders });
+}
+
+function normalizeJobFile(file) {
+  const filePath = String((file && file.path) || '');
+  if (!filePath) return null;
+  return {
+    path: filePath,
+    size: Math.max(0, Number(file && file.size) || 0),
+    state: file && JOB_FILE_STATES.has(file.state) ? file.state : 'done',
+  };
+}
+
+function jobFilesPageMeta(data, offset, files) {
+  const source = data || {};
+  const totalValue = source.total !== undefined && source.total !== null ? Number(source.total) : NaN;
+  const countValue = source.count !== undefined && source.count !== null ? Number(source.count) : NaN;
+  const total = Number.isFinite(totalValue) ? totalValue : Number.isFinite(countValue) ? countValue : files.length;
+  const pageOffset = Number.isFinite(Number(source.offset)) ? Number(source.offset) : offset;
+  const hasMore = source.hasMore !== undefined && source.hasMore !== null
+    ? !!source.hasMore
+    : !source.truncated && pageOffset + files.length < total;
+  return { total, offset: pageOffset, hasMore, truncated: !!source.truncated, partial: !!source.partial };
+}
+
+function mergeJobFilesPage(entry, data, offset, updateCursor) {
+  const source = Array.isArray(data && data.files) ? data.files : [];
+  const files = source.map(normalizeJobFile).filter(Boolean);
+  for (const file of files) {
+    const known = entry.byPath.get(file.path);
+    if (known) {
+      known.size = file.size;
+      known.state = file.state;
+    } else {
+      entry.byPath.set(file.path, file);
+      entry.files.push(file);
+    }
+  }
+  const meta = jobFilesPageMeta(data, offset, files);
+  if (updateCursor) {
+    entry.total = meta.total;
+    entry.hasMore = meta.hasMore;
+    entry.truncated = meta.truncated;
+    entry.partial = meta.partial;
+    entry.nextOffset = meta.offset + files.length;
+    if (!entry.pages.includes(meta.offset)) {
+      entry.pages.push(meta.offset);
+      entry.pages.sort((a, b) => a - b);
+    }
+  }
+  return meta;
+}
+
+/* Refresh перечитывает ровно загруженные страницы и собирает список заново:
+   файл, исчезнувший из источника, не должен остаться в панели, а total не
+   может быть меньше показанного. Порядок страниц и файлов внутри страницы
+   остаётся серверным, поэтому сортировка и offset-пагинация те же. */
+function replaceJobFilesPages(entry, pages, results) {
+  const files = [];
+  const byPath = new Map();
+  let lastMeta = null;
+  let lastPageSize = 0;
+  results.forEach((data, index) => {
+    const pageFiles = (Array.isArray(data && data.files) ? data.files : [])
+      .map(normalizeJobFile)
+      .filter(Boolean);
+    for (const file of pageFiles) {
+      const known = byPath.get(file.path);
+      if (known) {
+        known.size = file.size;
+        known.state = file.state;
+      } else {
+        byPath.set(file.path, file);
+        files.push(file);
+      }
+    }
+    lastMeta = jobFilesPageMeta(data, pages[index], pageFiles);
+    lastPageSize = pageFiles.length;
+  });
+  entry.files = files;
+  entry.byPath = byPath;
+  if (lastMeta) {
+    entry.total = Math.max(lastMeta.total, files.length);
+    entry.hasMore = lastMeta.hasMore;
+    entry.truncated = lastMeta.truncated;
+    entry.partial = lastMeta.partial;
+    entry.nextOffset = lastMeta.offset + lastPageSize;
+  }
+}
+
+function renderJobFiles(panel, id) {
+  if (!panel || !panel.isConnected) return;
+  const entry = jobFilesCache.get(id);
+  if (!entry) {
+    panel.innerHTML = '';
+    return;
+  }
+  if (entry.status === 'loading') {
+    panel.innerHTML = '<p class="job-files-status" role="status">Читаем список файлов…</p>';
+    return;
+  }
+  if (entry.status === 'error') {
+    panel.innerHTML = `<p class="job-files-status job-files-status--error" role="status">${escapeHtml(entry.error || 'Не удалось прочитать список файлов.')}</p>
+      <button class="btn btn--link" type="button" data-action="job-files-retry" data-id="${escapeHtml(id)}">Повторить</button>`;
+    return;
+  }
+  const job = jobFilesJob(id);
+  const partialNotice = 'Не удалось прочитать часть папок — список может быть неполным.';
+  if (!entry.files.length) {
+    const message = entry.partial
+      ? partialNotice
+      : jobFilesLive(job)
+        ? 'Файлы ещё не появились. Список обновится автоматически.'
+        : job && job.status === 'done'
+          ? 'В папке загрузки файлов не найдено.'
+          : 'Файлы ещё не появились.';
+    panel.innerHTML = `<p class="job-files-status${entry.partial ? ' job-files-status--warning' : ''}" role="status">${message}</p>`;
+    return;
+  }
+  /* Перерисовка после опроса не должна сбрасывать прокрутку и фокус. */
+  const focused = panel.contains(document.activeElement) ? document.activeElement : null;
+  const focusAction = focused && focused.dataset ? focused.dataset.action : '';
+  const scrollTop = panel.scrollTop;
+  const items = entry.files.map((file) => {
+    const meta = JOB_FILE_STATE_META[file.state] || JOB_FILE_STATE_META.done;
+    const activeText = file.state === 'active' ? '<span class="job-file-state-text">Загружается</span>' : '';
+    /* Видимый текст «Загружается» уже озвучивается, для остальных
+       состояний подпись добавляет скрытый текст. */
+    const stateLabel = file.state === 'active' ? '' : `<span class="sr-only">${meta.label}</span>`;
+    return `<li class="job-file" data-state="${file.state}" data-path="${escapeHtml(file.path)}">
+      <span class="job-file-state" aria-hidden="true">${meta.mark}</span>
+      <span class="job-file-path" title="${escapeHtml(displayPath(file.path))}">${escapeHtml(displayPath(file.path))}</span>
+      <span class="job-file-size">${humanBytes(file.size)}</span>
+      ${activeText}
+      ${stateLabel}
+    </li>`;
+  }).join('');
+  const total = Math.max(entry.files.length, Number.isFinite(entry.total) ? entry.total : 0);
+  const summary = entry.hasMore || entry.files.length < total
+    ? `Файлов: ${total} · показано ${entry.files.length}`
+    : `Файлов: ${total}`;
+  const moreLabel = entry.loadingMore ? 'Загружаем…' : entry.moreError ? 'Повторить' : 'Загрузить дальше';
+  const moreState = entry.loadingMore ? ' aria-busy="true" aria-disabled="true"' : '';
+  const more = entry.hasMore
+    ? `<button class="btn btn--link job-files-more" type="button" data-action="job-files-more" data-id="${escapeHtml(id)}"${moreState}>${moreLabel}</button>`
+    : '';
+  const moreError = entry.moreError && entry.hasMore
+    ? `<p class="job-files-status job-files-status--error" role="status">${escapeHtml(entry.moreError)}</p>`
+    : '';
+  const partial = entry.partial
+    ? `<p class="job-files-status job-files-status--warning" role="status">${partialNotice}</p>`
+    : '';
+  const truncated = !entry.partial && entry.truncated
+    ? '<p class="job-files-more">В папке слишком много файлов — показаны не все.</p>'
+    : '';
+  panel.innerHTML = `<p class="job-files-summary">${summary}</p><ul class="job-files-list">${items}</ul>${moreError}${more}${partial}${truncated}`;
+  panel.scrollTop = scrollTop;
+  if (focusAction) {
+    const target = panel.querySelector(`[data-action="${cssEscape(focusAction)}"]`);
+    if (target) target.focus({ preventScroll: true });
+  }
+}
+
+function startJobFilesTimer(id) {
+  const entry = jobFilesCache.get(id);
+  if (!entry || entry.timer || !entry.open || entry.status !== 'ready') return;
+  entry.timer = setInterval(() => { jobFilesTick(id); }, JOB_FILES_REFRESH_MS);
+}
+
+function stopJobFilesTimer(id) {
+  const entry = jobFilesCache.get(id);
+  if (!entry || !entry.timer) return;
+  clearInterval(entry.timer);
+  entry.timer = null;
+}
+
+function releaseJobFiles(id) {
+  const entry = jobFilesCache.get(id);
+  if (!entry) return;
+  entry.open = false;
+  stopJobFilesTimer(id);
+}
+
+function forgetJobFiles(id) {
+  stopJobFilesTimer(id);
+  jobFilesCache.delete(id);
+}
+
+/* Сервер вытесняет старые задачи из истории. Кэш панели такой задачи уже
+   никто не откроет, поэтому удаляем его вместе с таймером. */
+function pruneJobFilesCache(jobs) {
+  if (!jobFilesCache.size) return;
+  const present = new Set((jobs || []).map(job => job.id));
+  for (const id of Array.from(jobFilesCache.keys())) {
+    if (!present.has(id)) forgetJobFiles(id);
+  }
+}
+
+async function jobFilesTick(id) {
+  const entry = jobFilesCache.get(id);
+  if (!entry || !entry.open) {
+    stopJobFilesTimer(id);
+    return;
+  }
+  /* Скрытая вкладка не опрашивает сервер: таймер не останавливаем, чтобы
+     после возврата продолжился обычный интервал. */
+  if (document.hidden) return;
+  const job = jobFilesJob(id);
+  if (!jobFilesLive(job)) {
+    stopJobFilesTimer(id);
+    if (jobFilesTerminal(job)) await finalRefreshJobFiles(id, entry);
+    return;
+  }
+  entry.refreshedDone = false;
+  await refreshLoadedJobFiles(id);
+}
+
+async function refreshLoadedJobFiles(id) {
+  const entry = jobFilesCache.get(id);
+  if (!entry || entry.refreshInFlight || !entry.open || entry.status !== 'ready' || !entry.pages.length) return false;
+  entry.refreshInFlight = true;
+  const seq = entry.seq;
+  const pages = entry.pages.slice();
+  const pageCount = entry.pages.length;
+  try {
+    const results = await Promise.all(pages.map((offset) => fetchJobFilesPage(id, offset, JOB_FILES_PAGE)));
+    if (seq !== entry.seq || !entry.open) return false;
+    if (entry.pages.length === pageCount) {
+      replaceJobFilesPages(entry, pages, results);
+    } else {
+      /* Пока шёл опрос, догрузили следующую страницу: её данных нет в снимке,
+         поэтому в этом тике сливаем страницы и не трогаем курсор. Следующий
+         тик пересоберёт список целиком, когда набор страниц стабилизируется. */
+      results.forEach((data, index) => {
+        mergeJobFilesPage(entry, data, pages[index], false);
+      });
+    }
+    const panel = jobFilesPanel(id);
+    if (panel) renderJobFiles(panel, id);
+    return true;
+  } catch {
+    /* Тихо: следующий тик или рендер повторит, уже показанный список не стираем. */
+    return false;
+  } finally {
+    entry.refreshInFlight = false;
+  }
+}
+
+/* Один финальный refresh на терминальный статус. Флаг снимаем только после
+   успеха: иначе один сетевой сбой навсегда оставил бы active-спиннер. */
+async function finalRefreshJobFiles(id, entry) {
+  const current = entry || jobFilesCache.get(id);
+  if (!current || current.refreshedDone || !current.open || current.status !== 'ready') return;
+  if (!jobFilesTerminal(jobFilesJob(id))) return;
+  current.refreshedDone = true;
+  const refreshed = await refreshLoadedJobFiles(id);
+  if (!refreshed && jobFilesCache.get(id) === current) current.refreshedDone = false;
+}
+
+/* Вызывается из renderJobList: сверяет открытую панель с текущим статусом. */
+function syncJobFilesRow(job, row) {
+  const toggle = row.querySelector('.job-files-toggle');
+  const panel = row.querySelector('.job-files');
+  if (!toggle || !panel) return;
+  const entry = jobFilesCache.get(job.id);
+  if (job.status === 'verifying') {
+    if (toggle.getAttribute('aria-expanded') === 'true') {
+      toggle.setAttribute('aria-expanded', 'false');
+      toggle.innerHTML = `${icon('chevron', 'job-files-chevron')}Подробнее`;
+    }
+    panel.hidden = true;
+    if (entry) entry.open = false;
+    stopJobFilesTimer(job.id);
+    return;
+  }
+  const expanded = toggle.getAttribute('aria-expanded') === 'true';
+  if (!expanded) {
+    panel.hidden = true;
+    if (entry) entry.open = false;
+    stopJobFilesTimer(job.id);
+    return;
+  }
+  panel.hidden = false;
+  if (entry) entry.open = true;
+  if (jobFilesLive(job)) {
+    if (entry) entry.refreshedDone = false;
+    if (entry && entry.status === 'ready') startJobFilesTimer(job.id);
+    return;
+  }
+  stopJobFilesTimer(job.id);
+  /* Последний ответ опроса мог застать задачу ещё активной — обновляем
+     загруженные страницы один раз после любого терминального статуса. */
+  if (entry && entry.status === 'ready' && !entry.refreshedDone) {
+    finalRefreshJobFiles(job.id, entry);
+  }
+}
+
+function toggleJobFiles(id, trigger) {
+  const row = trigger.closest('.job-row');
+  const panel = row ? row.querySelector('.job-files') : null;
+  if (!panel) return;
+  const open = trigger.getAttribute('aria-expanded') === 'true';
+  if (open) {
+    trigger.setAttribute('aria-expanded', 'false');
+    trigger.innerHTML = `${icon('chevron', 'job-files-chevron')}Подробнее`;
+    panel.hidden = true;
+    releaseJobFiles(id);
+    return;
+  }
+  trigger.setAttribute('aria-expanded', 'true');
+  trigger.innerHTML = `${icon('chevron', 'job-files-chevron')}Скрыть`;
+  panel.hidden = false;
+  const entry = jobFilesEntry(id);
+  entry.open = true;
+  const job = jobFilesJob(id);
+  if (entry.status === 'ready') {
+    renderJobFiles(panel, id);
+    if (jobFilesLive(job)) {
+      entry.refreshedDone = false;
+      startJobFilesTimer(id);
+      refreshLoadedJobFiles(id);
+    } else {
+      stopJobFilesTimer(id);
+      /* Файлы завершённой, неудачной или приостановленной задачи больше не
+         меняются, но статусы могли остаться «Загружается» с последнего
+         опроса активной задачи. */
+      if (jobFilesTerminal(job) && !entry.refreshedDone) finalRefreshJobFiles(id, entry);
+    }
+    return;
+  }
+  if (entry.status === 'loading') {
+    renderJobFiles(panel, id);
+    return;
+  }
+  if (entry.status === 'error') {
+    renderJobFiles(panel, id);
+    return;
+  }
+  loadJobFiles(id, panel);
+}
+
+async function loadJobFiles(id, panel) {
+  const entry = jobFilesEntry(id);
+  entry.seq += 1;
+  const seq = entry.seq;
+  entry.status = 'loading';
+  entry.error = '';
+  entry.moreError = '';
+  entry.files = [];
+  entry.byPath = new Map();
+  entry.pages = [];
+  entry.nextOffset = 0;
+  entry.total = null;
+  entry.hasMore = false;
+  entry.truncated = false;
+  entry.partial = false;
+  entry.loadingMore = false;
+  entry.refreshedDone = false;
+  stopJobFilesTimer(id);
+  renderJobFiles(panel, id);
+  try {
+    const data = await fetchJobFilesPage(id, 0, JOB_FILES_PAGE);
+    if (seq !== entry.seq) return;
+    mergeJobFilesPage(entry, data, 0, true);
+    entry.status = 'ready';
+  } catch (error) {
+    if (seq !== entry.seq) return;
+    entry.status = 'error';
+    entry.error = friendlyError(error);
+  }
+  if (!entry.open) return;
+  const target = jobFilesPanel(id) || panel;
+  renderJobFiles(target, id);
+  if (entry.status === 'ready' && jobFilesLive(jobFilesJob(id))) startJobFilesTimer(id);
+}
+
+async function loadMoreJobFiles(id, trigger) {
+  const entry = jobFilesCache.get(id);
+  if (!entry || entry.status !== 'ready' || !entry.hasMore || entry.loadingMore) return;
+  entry.loadingMore = true;
+  entry.moreError = '';
+  const seq = entry.seq;
+  const offset = entry.nextOffset;
+  setBusy(trigger, true);
+  try {
+    const data = await fetchJobFilesPage(id, offset, JOB_FILES_PAGE);
+    if (seq !== entry.seq) return;
+    mergeJobFilesPage(entry, data, offset, true);
+  } catch (error) {
+    if (seq !== entry.seq) return;
+    entry.moreError = friendlyError(error);
+  } finally {
+    entry.loadingMore = false;
+    if (trigger.isConnected) setBusy(trigger, false);
+    if (entry.open) {
+      const panel = jobFilesPanel(id);
+      if (panel) renderJobFiles(panel, id);
+    }
+  }
+}
+
 /* --- events --------------------------------------------------------------- */
 
 $('#add-drive').addEventListener('click', () => { location.hash = '#/setup'; });
@@ -4678,6 +5207,20 @@ $('#home-view').addEventListener('click', async (event) => {
     return;
   }
 
+  if (action === 'job-files') {
+    toggleJobFiles(id, trigger);
+    return;
+  }
+  if (action === 'job-files-retry') {
+    const row = trigger.closest('.job-row');
+    const panel = row ? row.querySelector('.job-files') : null;
+    if (panel) loadJobFiles(id, panel);
+    return;
+  }
+  if (action === 'job-files-more') {
+    loadMoreJobFiles(id, trigger);
+    return;
+  }
   if (action === 'change-dest') {
     const job = accountJobs().find(item => item.id === id);
     if (job && PAUSED_STATUSES.includes(job.status) && job.mode !== 'sync') chooseResumeDestination(job, trigger);
@@ -4688,6 +5231,7 @@ $('#home-view').addEventListener('click', async (event) => {
     const job = accountJobs().find(item => item.id === id);
     if (!job || job.status !== 'done') return;
     dismissedJobs.add(id);
+    forgetJobFiles(id);
     resumedJobs.delete(id);
     jobPercentFloor.delete(id);
     try { localStorage.setItem('cloud-ferry.dismissed-jobs', JSON.stringify([...dismissedJobs])); }
@@ -4894,7 +5438,8 @@ function keepDialogFocus(dialog, event) {
   }
 }
 
-/* Пока идёт запуск скачивания, «Закрыть» и Esc не должны закрывать диалог. */
+/* Помечает кнопки закрытия диалога недоступными. Нужно только для DELETE
+   аккаунта: запрос уже отправлен и отменять его нельзя. */
 function setDialogCancelBlocked(dialog, blocked) {
   if (!dialog) return;
   for (const button of dialog.querySelectorAll('[data-dialog-close]')) {
@@ -4949,7 +5494,8 @@ $('#exit-dialog')?.addEventListener('cancel', (event) => {
 /* --- события флоу «Новое скачивание» -------------------------------------- */
 
 /* Esc: сначала закрывает открытую форму создания папки, затем диалог.
-   Во время запуска задачи Esc игнорируется (X/«Назад» — aria-disabled). */
+   Закрытие во время запуска разрешено: ожидание ответа отменяется, а сервер
+   мог уже принять задачу. «Назад» на это время остаётся aria-disabled. */
 function handleFlowEscape() {
   abortFlowLaunch();
   if (folder.confirmPath) {

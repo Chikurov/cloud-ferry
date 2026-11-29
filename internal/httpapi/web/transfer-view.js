@@ -25,7 +25,7 @@ function renderJobList(jobs) {
       row.className = 'cell cell--now job-row';
       row.dataset.id = job.id;
       row.innerHTML = `<div class="task-head">${icon('folder')}<h2></h2><button class="btn btn--secondary" type="button"></button></div>
-        <div class="now-body"><div class="progress job-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i></i></div><div class="task-stats"><span></span><span></span></div><div class="job-error"></div><button type="button" class="btn btn--link destination-link" data-action="change-dest" hidden>Папка сохранения</button></div>`;
+        <div class="now-body"><div class="progress job-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i></i></div><div class="task-stats"><span></span><span></span></div><div class="job-error"></div><button type="button" class="btn btn--link destination-link" data-action="change-dest" hidden>Папка сохранения</button><button class="btn btn--link job-files-toggle" type="button" data-action="job-files" aria-expanded="false" hidden></button><div class="job-files" hidden></div></div>`;
       list.append(row);
     }
     const paths = [...jobSourcePaths(job), ...jobSourceFiles(job)];
@@ -73,7 +73,16 @@ function renderJobList(jobs) {
     const facts = row.querySelectorAll('.task-stats span');
     facts[0].textContent = jobProgressText(job);
     facts[1].textContent = stateText;
-
+    const filesToggle = row.querySelector('.job-files-toggle');
+    if (filesToggle) {
+      /* Список файлов бесполезен только пока идёт сверка: остальным статусам
+         он доступен, включая активную загрузку. */
+      filesToggle.hidden = job.status === 'verifying';
+      filesToggle.dataset.id = job.id;
+      const expanded = filesToggle.getAttribute('aria-expanded') === 'true' && !filesToggle.hidden;
+      filesToggle.innerHTML = `${icon('chevron', 'job-files-chevron')}${expanded ? 'Скрыть' : 'Подробнее'}`;
+      syncJobFilesRow(job, row);
+    }
   }
   jobs.forEach((job, index) => {
     const row = list.children[index];
@@ -84,6 +93,7 @@ function renderJobList(jobs) {
   });
   for (const row of stale.values()) {
     const hadFocus = row.contains(document.activeElement);
+    releaseJobFiles(row.dataset.id);
     row.remove();
     if (hadFocus) {
       const target = list.querySelector('button:not([hidden])') || $('#flow-start');
