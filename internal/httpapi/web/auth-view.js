@@ -36,8 +36,8 @@ function loginFields() {
   return `
     <form class="setup-form" id="setup-form" novalidate autocomplete="on">
       <div class="control">
-        <label class="control-label" for="f-user">Логин</label>
-        <input id="f-user" name="username" type="text" autocomplete="username" inputmode="text" spellcheck="false" autocapitalize="none" autocorrect="off" placeholder="Логин на Яндексе" value="${setupFieldValue('user')}">
+        <label class="control-label" for="f-user">Логин без @yandex.ru</label>
+        <input id="f-user" name="username" type="text" autocomplete="username" inputmode="text" spellcheck="false" autocapitalize="none" autocorrect="off" placeholder="Например, ivan.petrov" value="${setupFieldValue('user')}">
       </div>
       <div class="control">
         <label class="control-label" for="f-pass">Пароль приложения</label>
@@ -46,7 +46,7 @@ function loginFields() {
           <button class="field-action" type="button" id="f-pass-toggle" aria-label="Показать пароль" aria-pressed="false" title="Показать пароль">${icon('eye')}</button>
         </div>
       </div>
-      <p class="note" id="webdav-note">Нужен пароль приложения, а не основной пароль Яндекса. <a href="https://id.yandex.ru/security/app-passwords" target="_blank" rel="noreferrer">Создать пароль приложения ↗</a></p>
+      <p class="note" id="webdav-note">Логин — без <code>@yandex.ru</code>. Нужен пароль приложения, а не основной пароль Яндекса. <a href="https://id.yandex.ru/security/app-passwords" target="_blank" rel="noreferrer">Создать пароль приложения ↗</a></p>
       <button class="sr-only" type="submit" tabindex="-1" aria-hidden="true">Подключиться</button>
     </form>`;
 }
