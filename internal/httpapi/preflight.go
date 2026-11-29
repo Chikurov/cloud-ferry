@@ -113,6 +113,7 @@ func (s *Server) measurePreflight(account store.Account, src jobs.Source, dst st
 		}}
 	}
 
+	destNonEmpty := destinationMayContainFiles(dst)
 	free, measureErr := disk.Free(dst)
 	fits := true
 	partialEstimate := false
@@ -128,6 +129,7 @@ func (s *Server) measurePreflight(account store.Account, src jobs.Source, dst st
 		"free":            free,
 		"freeKnown":       measureErr == nil,
 		"partialEstimate": partialEstimate,
+		"destNonEmpty":    destNonEmpty,
 		"fits":            fits,
 	}}
 }

@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -127,4 +129,34 @@ func TestPreflightRefreshStartsAnotherCount(t *testing.T) {
 	}
 	close(gate.hold)
 	wg.Wait()
+}
+
+func TestPreflightReportsNonEmptyDestination(t *testing.T) {
+	server, _, _ := newTestServer(t)
+	accountID := createTestAccount(t, server)
+
+	nonEmpty := testDownload("/downloads/preflight-nonempty")
+	if err := os.MkdirAll(nonEmpty, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(nonEmpty, "already.txt"), []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	resp, body := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/preflight", map[string]any{
+		"accountId": accountID, "sourcePath": "Фото", "destPath": nonEmpty,
+	})
+	if resp.StatusCode != http.StatusOK || body["destNonEmpty"] != true {
+		t.Fatalf("non-empty preflight: status=%d body=%v", resp.StatusCode, body)
+	}
+
+	empty := testDownload("/downloads/preflight-empty")
+	if err := os.MkdirAll(empty, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	resp, body = doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/preflight", map[string]any{
+		"accountId": accountID, "sourcePath": "Фото", "destPath": empty,
+	})
+	if resp.StatusCode != http.StatusOK || body["destNonEmpty"] != false {
+		t.Fatalf("empty preflight: status=%d body=%v", resp.StatusCode, body)
+	}
 }
