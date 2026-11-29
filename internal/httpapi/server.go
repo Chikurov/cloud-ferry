@@ -203,6 +203,7 @@ func (s *Server) routes() error {
 	s.mux.HandleFunc("POST /api/jobs", s.handleCreateJob)
 	s.mux.HandleFunc("POST /api/jobs/{id}/stop", s.handleStopJob)
 	s.mux.HandleFunc("POST /api/jobs/{id}/resume", s.handleResumeJob)
+	s.mux.HandleFunc("GET /api/jobs/{id}/files", s.handleJobFiles)
 	s.mux.HandleFunc("POST /api/jobs/{id}/check", s.handleCheckJob)
 	s.mux.Handle("GET /", staticHandler(sub))
 	return nil
