@@ -54,11 +54,7 @@ function loginFields() {
 /* --- вход через Яндекс: код подтверждения -------------------------------- */
 
 function formatUserCode(value) {
-  const code = String(value || '').trim().toUpperCase();
-  if (!code) return '';
-  if (code.includes('-')) return code;
-  if (/^[A-Z0-9]{8}$/.test(code)) return `${code.slice(0, 4)}-${code.slice(4)}`;
-  return code;
+  return String(value || '').trim();
 }
 
 function formatCountdown(seconds) {
@@ -110,8 +106,11 @@ function yandexWaitingFields() {
       <div class="yandex-qr" id="yandex-qr" aria-label="QR-код для входа через Яндекс"></div>
       <p class="yandex-qr-hint">Наведите камеру телефона на QR-код или откройте страницу Яндекса вручную.</p>
       <p class="control-label" id="yandex-code-label">Код для входа</p>
-      <p class="yandex-code" id="yandex-code" tabindex="-1" aria-labelledby="yandex-code-label">${escapeHtml(code)}</p>
-      <p class="yandex-hint">Откройте <a href="${escapeHtml(url)}" target="_blank" rel="noreferrer">${escapeHtml(url)}</a> и введите код.</p>
+      <div class="code-row">
+        <p class="yandex-code" id="yandex-code" tabindex="-1" aria-labelledby="yandex-code-label">${escapeHtml(code)}</p>
+        <button type="button" class="btn btn--quiet btn--icon" id="copy-device-code" aria-label="Скопировать код" title="Скопировать код">${icon('copy')}</button>
+      </div>
+      <p class="yandex-hint">Введите код без дефиса. Откройте <a href="${escapeHtml(url)}" target="_blank" rel="noreferrer">${escapeHtml(url)}</a>.</p>
       <p class="yandex-timer" id="yandex-timer">Код действует <span id="yandex-timer-value">${formatCountdown(yandexAuth.remaining)}</span></p>
       <p class="yandex-state" id="yandex-state" role="status" aria-live="polite"><span class="yandex-pulse" aria-hidden="true"></span><span id="yandex-state-text"></span></p>
       <button class="btn btn--secondary" type="button" id="yandex-cancel">Отменить</button>

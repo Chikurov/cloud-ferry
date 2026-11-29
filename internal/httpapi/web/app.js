@@ -1104,7 +1104,7 @@ function validationFailure(error) {
     return { field: 'user', message: 'Проверьте логин: сервер не принял данные.' };
   }
   if (code === 'auth_failed') {
-    return { field: 'password', message: 'Неверный логин или пароль приложения. Проверьте данные из Яндекс ID.' };
+    return { field: 'password', message: 'Неверный логин или пароль приложения. Если пароль создан только что, Яндекс активирует его через 2–3 часа.' };
   }
   if (code === 'webdav_unavailable') {
     return { message: 'WebDAV недоступен — нужен Яндекс 360.' };
@@ -1143,7 +1143,7 @@ async function connectCloud() {
   clearFieldErrors(scope);
   setupError('');
   const user = (wizard.fields.user || '').trim();
-  const password = wizard.fields.pass || '';
+  const password = String(wizard.fields.pass || '').trim();
   if (!user) { setFieldError($('#f-user'), 'Укажите логин.'); return; }
   if (!password) { setFieldError($('#f-pass'), 'Укажите пароль приложения.'); return; }
   const body = { name: 'Яндекс Диск', provider: 'webdav', url: 'https://webdav.yandex.ru', user, password };
