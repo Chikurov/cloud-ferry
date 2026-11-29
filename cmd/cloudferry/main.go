@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -107,8 +108,9 @@ func main() {
 		BasicUser: *basicUser,
 		BasicPass: *basicPass,
 		// Own OAuth app credentials make the device flow ask only for the code.
-		YandexClientID:     yandexClientID,
-		YandexClientSecret: yandexClientSecret,
+		YandexClientID:        yandexClientID,
+		YandexClientSecret:    yandexClientSecret,
+		YandexCredentialsPath: filepath.Join(*dataDir, "private", "yandex-oauth.json"),
 	})
 	if err != nil {
 		log.Fatalf("init http api: %v", err)

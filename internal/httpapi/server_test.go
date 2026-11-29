@@ -1087,8 +1087,8 @@ func TestYandexStatusWithServerCredentials(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || body["available"] != true {
 		t.Fatalf("status = %d, body = %v", resp.StatusCode, body)
 	}
-	if len(body) != 1 {
-		t.Fatalf("status must expose only availability, body = %v", body)
+	if body["managed"] != true || len(body) != 2 {
+		t.Fatalf("status must expose availability and environment flag, body = %v", body)
 	}
 }
 

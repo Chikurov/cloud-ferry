@@ -56,7 +56,6 @@ const accountLogins = new Map();
 let system = { roots: [] };
 let wizard = {
   method: 'webdav',
-  otherMethods: false,
   accountID: '',
   login: '',
   fields: {},
@@ -88,6 +87,7 @@ let validateHintTimer = null;
 let yandexAvailable = null; /* последний ответ GET /api/oauth/yandex/status */
 let yandexAuth = {
   available: null,      /* null — способ ещё проверяем, false — не показывать */
+  managed: false,       /* ключи заданы в окружении сервера */
   status: 'idle',       /* idle | starting | waiting | error | expired | done */
   flowId: '',
   userCode: '',
@@ -575,7 +575,6 @@ function serverFieldTarget(scope, error) {
   if (byID && scope.contains(byID)) return byID;
   const map = {
     user: 'f-user', login: 'f-user', password: 'f-pass', pass: 'f-pass',
-    token: 'f-token',
   };
   const id = map[field];
   const target = id ? document.getElementById(id) : null;
@@ -913,10 +912,10 @@ function showApp() {
   hideBoot();
 }
 
-function maybeStartPrimaryYandex() {
+function maybeStartAdditionalYandex() {
   if ($('#setup-view').hidden) return;
-  if (yandexAuth.available !== true || wizard.otherMethods || wizard.method !== 'yandex') return;
-  if (yandexAuth.status !== 'idle' || setupBusy) return;
+  if (wizard.method !== 'yandex') return;
+  if (yandexAuth.available !== true || yandexAuth.status !== 'idle' || setupBusy) return;
   startYandexDevice();
 }
 
@@ -928,32 +927,25 @@ function showSetup() {
   stopYandexFlow({ cancel: true });
   resetYandexState();
   yandexAuth.available = yandexAvailable;
-  /* Если сервер уже сообщал о доступности Яндекс-входа, выбираем его сразу:
-     иначе способ появится через мгновение после ответа статуса. */
-  const yandexDefault = yandexAuth.available === true;
+  yandexAuth.managed = false;
   wizard = {
-    method: yandexDefault ? 'yandex' : 'webdav',
-    otherMethods: yandexAuth.available !== true,
+    method: 'webdav',
     accountID: '',
     login: '',
     fields: {},
-    tokenHelp: false,
     methodTouched: false,
   };
   homeMode = '';
   renderSetup();
-  maybeStartPrimaryYandex();
   refreshYandexAvailability();
 }
 
 /* --- setup wizard --------------------------------------------------------- */
 
-/* Способы входа. QR-вход через Яндекс ID — основной; пароль приложения
-   и токен доступны только в «Других входах». */
+/* Два способа входа видны сразу, без дополнительного уровня навигации. */
 const SETUP_METHODS = {
-  yandex: 'Яндекс ID',
-  webdav: 'Логин и пароль приложения',
-  'yandex-token': 'Вход по токену',
+  yandex: 'Яндекс ID (QR)',
+  webdav: 'Логин и пароль',
 };
 
 const YANDEX_DEVICE_URL = 'https://oauth.yandex.ru/device';
@@ -961,30 +953,18 @@ const YANDEX_DEVICE_URL = 'https://oauth.yandex.ru/device';
 const YANDEX_POLL_MS = 5000;
 const YANDEX_ACCOUNT_NAME = 'Яндекс Диск';
 
-/* Команда обмена кода на токен: показывается в инструкции и копируется как есть. */
-const TOKEN_COMMAND = [
-  'curl -s https://oauth.yandex.ru/token \\',
-  '  -d grant_type=authorization_code \\',
-  '  -d code=КОД_ИЗ_АДРЕСА \\',
-  '  -d client_id=ID_ПРИЛОЖЕНИЯ \\',
-  '  -d client_secret=СЕКРЕТ_ПРИЛОЖЕНИЯ',
-].join('\n');
-
 function setupFieldValue(name) {
   return escapeHtml(wizard.fields[name] || '');
 }
 
-/* Сегменты-переключатели: все доступные способы видны сразу, выбор не теряет
-   ввод. Яндекс-вход — первым и во всю ширину, остальные два — под ним. */
 function availableMethods() {
-  return Object.keys(SETUP_METHODS).filter((method) => method !== 'yandex' || yandexAuth.available === true || wizard.otherMethods);
+  return ['webdav', 'yandex'];
 }
 
 function methodSwitch() {
   const options = availableMethods().map((method) => {
     const active = wizard.method === method;
-    const primary = method === 'yandex' ? ' method-option--primary' : '';
-    return `<button class="method-option${primary}" type="button" role="radio" id="method-${method}" data-method="${method}" aria-checked="${active ? 'true' : 'false'}" tabindex="${active ? '0' : '-1'}">${escapeHtml(SETUP_METHODS[method])}</button>`;
+    return `<button class="method-option" type="button" role="radio" id="method-${method}" data-method="${method}" aria-checked="${active ? 'true' : 'false'}" tabindex="${active ? '0' : '-1'}">${escapeHtml(SETUP_METHODS[method])}</button>`;
   }).join('');
   return `<div class="method-switch" role="radiogroup" aria-label="Способ входа">${options}</div>`;
 }
@@ -1003,36 +983,7 @@ function loginFields() {
           <button class="field-action" type="button" id="f-pass-toggle" aria-label="Показать пароль" aria-pressed="false" title="Показать пароль">${icon('eye')}</button>
         </div>
       </div>
-      <p class="note" id="webdav-note">Нужен тариф <strong>Яндекс 360</strong>. Пароль приложения создаётся в <a href="https://id.yandex.ru/security/app-passwords" target="_blank" rel="noreferrer">Яндекс ID → Пароли приложений</a> и начинает действовать через 2–3 часа.</p>
-      <button class="sr-only" type="submit" tabindex="-1" aria-hidden="true">Подключиться</button>
-    </form>`;
-}
-
-function tokenFields() {
-  const open = !!wizard.tokenHelp;
-  return `
-    <form class="setup-form" id="setup-form" novalidate autocomplete="off">
-      <div class="control control--token">
-        <div class="control-head">
-          <label class="control-label" for="f-token">Токен (JSON)</label>
-          <button class="token-help-toggle" type="button" id="token-help-toggle" aria-expanded="${open ? 'true' : 'false'}" aria-controls="token-help">${icon('code')}Как получить токен?</button>
-        </div>
-        <textarea id="f-token" name="token" rows="3" spellcheck="false" autocapitalize="none" autocorrect="off" autocomplete="off" aria-describedby="token-required" placeholder="Вставьте полный JSON из rclone: access_token и refresh_token">${setupFieldValue('token')}</textarea>
-      </div>
-      <p class="note" id="token-required">Нужен <strong>полный JSON из rclone</strong>: в нём должны быть <code>access_token</code> и <code>refresh_token</code>. Обычный access-токен без refresh не подойдёт.</p>
-      <div class="token-help" id="token-help"${open ? '' : ' hidden'}>
-        <ol class="token-steps">
-          <li>Создайте приложение на <a href="https://oauth.yandex.ru/client/new" target="_blank" rel="noreferrer">oauth.yandex.ru</a> и отметьте доступ <code>cloud_api:disk.read</code>.</li>
-          <li>Откройте <code class="token-url">https://oauth.yandex.ru/authorize?response_type=code&amp;client_id=ВАШ_ID</code> — после разрешения браузер вернёт код в адресной строке.</li>
-          <li>Обменяйте код на токен командой:
-            <div class="token-command">
-              <code id="token-command">${escapeHtml(TOKEN_COMMAND)}</code>
-              <button class="btn btn--secondary btn--sm" type="button" id="token-copy">Скопировать</button>
-            </div>
-          </li>
-          <li>Скопируйте JSON из ответа и вставьте его в поле выше.</li>
-        </ol>
-      </div>
+      <p class="note" id="webdav-note">Нужен пароль приложения, а не основной пароль Яндекса. <a href="https://id.yandex.ru/security/app-passwords" target="_blank" rel="noreferrer">Создать пароль приложения ↗</a></p>
       <button class="sr-only" type="submit" tabindex="-1" aria-hidden="true">Подключиться</button>
     </form>`;
 }
@@ -1061,25 +1012,33 @@ function safeHttpUrl(value, fallback) {
 }
 
 function yandexIdleFields() {
-  const custom = yandexAuth.available !== true;
+  if (yandexAuth.available === true) {
+    return `
+      <div class="yandex-intro" id="yandex-intro">
+        <p class="note" id="yandex-note">QR-код создаётся автоматически. Отсканируйте его телефоном и подтвердите доступ; код действует 10 минут.</p>
+        <button class="btn btn--primary" type="button" id="yandex-start">Войти через Яндекс</button>
+        ${yandexAuth.managed ? '' : '<button class="btn btn--link" type="button" id="yandex-setup-reset">Изменить настройки QR</button>'}
+      </div>`;
+  }
   return `
     <div class="yandex-intro" id="yandex-intro">
-      ${custom ? `
-        <p class="note" id="yandex-note">Сервер не настроен на общий вход. Введите ID и секрет своего OAuth-приложения Яндекса. В браузере они не сохраняются; секрет нужен rclone для обновления токена.</p>
-        <div class="control">
-          <label class="control-label" for="f-client">ID OAuth-приложения</label>
-          <input id="f-client" name="clientId" type="text" autocomplete="off" spellcheck="false" autocapitalize="none" autocorrect="off" value="${setupFieldValue('clientID')}">
-        </div>
-        <div class="control">
-          <label class="control-label" for="f-secret">Секрет приложения</label>
-          <input id="f-secret" name="clientSecret" type="password" autocomplete="off" value="${setupFieldValue('clientSecret')}">
-        </div>
-        <p class="note"><a href="https://oauth.yandex.ru/client/new" target="_blank" rel="noreferrer">Создать приложение в Яндексе ↗</a> с доступом к чтению Диска.</p>` : `
-        <p class="note" id="yandex-note">Код подтверждения действует 10 минут. Пароль приложения не нужен — подтвердить вход можно с телефона.</p>`}
-      <button class="btn btn--primary" type="button" id="yandex-start">${custom ? 'Получить код' : 'Войти через Яндекс'}</button>
+      <p class="note">QR-вход ещё не настроен. Это одноразовая настройка Cloud Ferry на этом сервере.</p>
+      <ol class="setup-steps">
+        <li>Откройте <a href="https://oauth.yandex.ru/client/new" target="_blank" rel="noreferrer">oauth.yandex.ru/client/new ↗</a>.</li>
+        <li>Выберите тип «Для авторизации пользователей» и доступ <code>cloud_api:disk.read</code>.</li>
+        <li>Скопируйте из приложения ID и секрет.</li>
+      </ol>
+      <div class="control">
+        <label class="control-label" for="f-client">ClientID</label>
+        <input id="f-client" name="clientId" type="text" autocomplete="off" spellcheck="false" autocapitalize="none" autocorrect="off" value="${setupFieldValue('clientID')}">
+      </div>
+      <div class="control">
+        <label class="control-label" for="f-secret">Client secret</label>
+        <input id="f-secret" name="clientSecret" type="password" autocomplete="off" value="${setupFieldValue('clientSecret')}">
+      </div>
+      <button class="btn btn--primary" type="button" id="yandex-setup-save">Сохранить и получить QR</button>
     </div>`;
 }
-
 function yandexWaitingFields() {
   const code = formatUserCode(yandexAuth.userCode);
   const url = safeHttpUrl(yandexAuth.verificationUrl, YANDEX_DEVICE_URL);
@@ -1105,6 +1064,7 @@ function yandexFailureFields() {
       <p class="yandex-state yandex-state--error" id="yandex-state" role="status" aria-live="polite">${icon('warning')}<span id="yandex-state-text"></span></p>
       <p class="note">Можно выбрать другой способ входа.</p>
       <button class="btn btn--primary" type="button" id="yandex-retry">${escapeHtml(retry)}</button>
+      ${yandexAuth.managed ? '' : '<button class="btn btn--link" type="button" id="yandex-setup-reset">Изменить настройки QR</button>'}
     </div>`;
 }
 
@@ -1142,33 +1102,20 @@ function focusYandexRetry() {
 }
 
 function methodFields() {
-  if (wizard.method === 'yandex') return yandexFields();
-  return wizard.method === 'yandex-token' ? tokenFields() : loginFields();
+  return wizard.method === 'yandex' ? yandexFields() : loginFields();
 }
 
 function setupStepBody() {
-  const primary = yandexAuth.available === true && !wizard.otherMethods;
-  if (primary) {
-    return `
-      <h1 class="setup-title" id="setup-title" tabindex="-1">Вход в Cloud Ferry</h1>
-      <div class="setup-fields" id="setup-fields">${yandexFields()}</div>
-      <button class="btn btn--link setup-other-link" type="button" id="show-other-methods">Другие входы</button>`;
-  }
   return `
-      <h1 class="setup-title" id="setup-title" tabindex="-1">${wizard.otherMethods ? 'Другие входы' : 'Подключение'}</h1>
-      ${wizard.otherMethods ? '<p class="setup-lead">Эти способы нужны только если QR-вход недоступен.</p>' : ''}
+      <h1 class="setup-title" id="setup-title" tabindex="-1">Вход в Cloud Ferry</h1>
+      <p class="setup-lead">Выберите способ входа.</p>
       ${methodSwitch()}
-      <div class="setup-fields" id="setup-fields">${methodFields()}</div>
-      ${yandexAuth.available === true ? '<button class="btn btn--link setup-other-link" type="button" id="show-yandex-main">Вернуться к Яндекс ID</button>' : ''}`;
+      <div class="setup-fields" id="setup-fields">${methodFields()}</div>`;
 }
 
 function renderSetup(options = {}) {
   const focusTitle = options.focusTitle !== false;
-  if (yandexAuth.available !== true && !wizard.otherMethods) {
-    wizard.otherMethods = true;
-  }
-  if (yandexAuth.available === true && !wizard.otherMethods) wizard.method = 'yandex';
-  if (!availableMethods().includes(wizard.method)) wizard.method = 'yandex';
+  if (!availableMethods().includes(wizard.method)) wizard.method = 'webdav';
   $('#setup-body').innerHTML = setupStepBody();
   $('#setup-error').textContent = '';
   stopValidateHint();
@@ -1219,23 +1166,19 @@ function focusSetupTitle() {
 function setupError(message) { $('#setup-error').textContent = message || ''; }
 
 function saveSetupFields() {
-  const map = { 'f-user': 'user', 'f-pass': 'pass', 'f-token': 'token', 'f-client': 'clientID', 'f-secret': 'clientSecret' };
+  const map = { 'f-user': 'user', 'f-pass': 'pass', 'f-client': 'clientID', 'f-secret': 'clientSecret' };
   for (const [id, key] of Object.entries(map)) {
     const element = document.getElementById(id);
     if (element) wizard.fields[key] = element.value;
   }
 }
 
-/* Пароль и токен не держим в памяти дольше, чем нужно. После успешного
-   создания аккаунта они уже не нужны, а после отмены — тем более. */
+/* Пароль и секрет приложения не держим в памяти дольше, чем нужно. */
 function clearWizardSecrets() {
   delete wizard.fields.pass;
-  delete wizard.fields.token;
   delete wizard.fields.clientSecret;
   const pass = document.getElementById('f-pass');
   if (pass) pass.value = '';
-  const token = document.getElementById('f-token');
-  if (token) token.value = '';
   const secret = document.getElementById('f-secret');
   if (secret) secret.value = '';
 }
@@ -1244,35 +1187,10 @@ function resetWizardFields() {
   wizard.fields = {};
   const pass = document.getElementById('f-pass');
   if (pass) pass.value = '';
-  const token = document.getElementById('f-token');
-  if (token) token.value = '';
   const secret = document.getElementById('f-secret');
   if (secret) secret.value = '';
 }
 
-function openOtherMethods() {
-  saveSetupFields();
-  wizard.methodTouched = true;
-  wizard.otherMethods = true;
-  if (wizard.method === 'yandex') {
-    stopYandexFlow({ cancel: true });
-    resetYandexState();
-  }
-  renderSetup({ focusTitle: false });
-  const target = document.getElementById('show-yandex-main') || document.getElementById('method-yandex');
-  if (target) target.focus({ preventScroll: true });
-}
-
-function backToYandex() {
-  if (yandexAuth.available !== true) return;
-  saveSetupFields();
-  wizard.otherMethods = false;
-  wizard.method = 'yandex';
-  renderSetup({ focusTitle: false });
-  const start = document.getElementById('yandex-start');
-  if (start) start.focus({ preventScroll: true });
-  maybeStartPrimaryYandex();
-}
 
 function chooseMethod(method) {
   if (!method || !availableMethods().includes(method)) return;
@@ -1287,6 +1205,7 @@ function chooseMethod(method) {
     wizard.method = method;
     renderSetup({ focusTitle: false });
     announce(SETUP_METHODS[method]);
+    if (method === 'yandex') maybeStartAdditionalYandex();
   }
   /* Фокус остаётся на выбранном сегменте: Tab ведёт дальше в форму. */
   const option = document.getElementById(`method-${wizard.method}`);
@@ -1335,7 +1254,7 @@ const VALIDATE_HINT_DELAY = 2400;
 const VALIDATE_HINT_TEXT = 'Проверяем доступ к Яндекс Диску…';
 const VALIDATE_FIELD_TARGET = {
   user: '#f-user', login: '#f-user', url: '#f-user',
-  password: '#f-pass', pass: '#f-pass', token: '#f-token',
+  password: '#f-pass', pass: '#f-pass',
 };
 
 function setupStatus(message) {
@@ -1372,15 +1291,11 @@ function setSetupFieldsDisabled(disabled) {
 
 /* Ответ проверки → понятная ошибка у поля. Технические детали (rclone,
    ответы провайдера, HTTP-коды) пользователю не показываем. */
-function validationFailure(error, method) {
+function validationFailure(error) {
   const data = (error && error.data) || {};
   const status = Number(error && error.status) || 0;
   const code = String(data.code || '');
-  const tokenMode = method === 'yandex-token';
   if (code === 'invalid_request') {
-    if (data.field === 'token' || tokenMode) {
-      return { field: 'token', message: 'Токен не подошёл или истёк. Проверьте, что скопировали его целиком.' };
-    }
     if (!data.field) {
       return { message: 'Не удалось проверить данные — обновите страницу и попробуйте ещё раз.' };
     }
@@ -1390,7 +1305,6 @@ function validationFailure(error, method) {
     return { field: 'user', message: 'Проверьте логин: сервер не принял данные.' };
   }
   if (code === 'auth_failed') {
-    if (tokenMode) return { field: 'token', message: 'Токен не подошёл или истёк. Проверьте, что скопировали его целиком.' };
     return { field: 'password', message: 'Неверный логин или пароль приложения. Проверьте данные из Яндекс ID.' };
   }
   if (code === 'webdav_unavailable') {
@@ -1399,12 +1313,9 @@ function validationFailure(error, method) {
   if (status === 0 || status >= 500 || code === 'upstream_error' || code === 'timeout') {
     return { message: 'Сервер не ответил — попробуйте ещё раз.' };
   }
-  return tokenMode
-    ? { field: 'token', message: 'Токен не подошёл или истёк. Проверьте, что скопировали его целиком.' }
-    : { message: 'Не удалось проверить доступ к Яндекс Диску. Попробуйте ещё раз.' };
+  return { message: 'Не удалось проверить доступ к Яндекс Диску. Попробуйте ещё раз.' };
 }
-
-async function validateAccount(body, method) {
+async function validateAccount(body) {
   try {
     await api('/api/accounts/validate', { method: 'POST', timeout: API_TIMEOUT.external, body: JSON.stringify(body) });
     return { ok: true };
@@ -1413,7 +1324,7 @@ async function validateAccount(body, method) {
        Пока ручки нет (404/405), создаём аккаунт как раньше — экран не ломаем.
        Когда образ с проверкой станет обязательным, эту ветку удалить. */
     if (error && (error.status === 404 || error.status === 405)) return { ok: true, legacy: true };
-    return { ok: false, ...validationFailure(error, method) };
+    return { ok: false, ...validationFailure(error) };
   }
 }
 
@@ -1431,49 +1342,16 @@ async function connectCloud() {
   const scope = $('#setup-body');
   clearFieldErrors(scope);
   setupError('');
-  let body;
-  if (wizard.method === 'webdav') {
-    const user = (wizard.fields.user || '').trim();
-    const password = wizard.fields.pass || '';
-    if (!user) { setFieldError($('#f-user'), 'Укажите логин.'); return; }
-    if (!password) { setFieldError($('#f-pass'), 'Укажите пароль приложения.'); return; }
-    body = { name: 'Яндекс Диск', provider: 'webdav', url: 'https://webdav.yandex.ru', user, password };
-  } else {
-    const token = (wizard.fields.token || '').trim();
-    if (!token) {
-      setFieldError($('#f-token'), 'Вставьте полный JSON токена: access_token и refresh_token.');
-      return;
-    }
-    if (!token.startsWith('{')) {
-      setFieldError($('#f-token'), 'Нужен полный JSON из rclone: одного access-токена недостаточно.');
-      return;
-    }
-    let parsedToken;
-    try { parsedToken = JSON.parse(token); } catch {
-      setFieldError($('#f-token'), 'Не удалось разобрать JSON. Вставьте полный JSON из rclone: access_token и refresh_token.');
-      return;
-    }
-    if (!parsedToken || typeof parsedToken !== 'object' || Array.isArray(parsedToken)) {
-      setFieldError($('#f-token'), 'Вставьте JSON-объект из rclone, а не строку.');
-      return;
-    }
-    if (typeof parsedToken.access_token !== 'string' || !parsedToken.access_token.trim()) {
-      setFieldError($('#f-token'), 'В JSON нет поля access_token. Вставьте полный JSON из rclone.');
-      return;
-    }
-    if (typeof parsedToken.refresh_token !== 'string' || !parsedToken.refresh_token.trim()) {
-      setFieldError($('#f-token'), 'В JSON нет поля refresh_token. Без него доступ не обновится.');
-      return;
-    }
-    body = { name: 'Яндекс Диск', provider: 'yandex-token', token };
-  }
-  /* Та же схема для пароля и токена: сначала проверка, потом создание. */
-  const checked = await validateAccount(body, wizard.method);
+  const user = (wizard.fields.user || '').trim();
+  const password = wizard.fields.pass || '';
+  if (!user) { setFieldError($('#f-user'), 'Укажите логин.'); return; }
+  if (!password) { setFieldError($('#f-pass'), 'Укажите пароль приложения.'); return; }
+  const body = { name: 'Яндекс Диск', provider: 'webdav', url: 'https://webdav.yandex.ru', user, password };
+  const checked = await validateAccount(body);
   if (!checked.ok) { showConnectError(checked); return; }
   const account = await api('/api/accounts', { method: 'POST', timeout: API_TIMEOUT.external, body: JSON.stringify(body) });
   await finishConnect(account);
 }
-
 /* Один путь подключения: форма шага 1 (submit или кнопка) вызывает runConnect. */
 async function runConnect() {
   const next = $('#setup-next');
@@ -1515,7 +1393,7 @@ async function onSetupNext() {
   wizard.methodTouched = true;
   saveSetupFields();
   /* Настоящая форма: так менеджер паролей видит отправку и предлагает
-     сохранить вход. Для токена форма тоже настоящая, просто без пароля. */
+     сохранить вход. */
   const form = document.getElementById('setup-form');
   if (form && typeof form.requestSubmit === 'function') { form.requestSubmit(); return; }
   await runConnect();
@@ -1588,13 +1466,16 @@ function deleteYandexFlow(flowId, keepalive = false) {
   }
 }
 
-/* Проверка на старте мастера: показывать ли способ «Войти через Яндекс». */
+/* Без серверных ключей QR невозможен; с ними вход запускается сам,
+   когда пользователь открыл вкладку Яндекс ID. */
 async function refreshYandexAvailability() {
   const seq = ++yandexAuth.statusSeq;
   let available = false;
+  let managed = false;
   try {
     const data = await api('/api/oauth/yandex/status', { timeout: API_TIMEOUT.read });
     available = !!(data && data.available === true);
+    managed = !!(data && data.managed === true);
   } catch {
     /* Старый сервер или нет связи: способ просто не показываем. */
     available = false;
@@ -1602,32 +1483,13 @@ async function refreshYandexAvailability() {
   if (seq !== yandexAuth.statusSeq) return;
   yandexAvailable = available;
   yandexAuth.available = available;
-  if ($('#setup-view').hidden) return;
-  const touched = wizard.methodTouched || hasWizardInput();
-  if (!touched) {
-    /* Ничего ещё не выбирали: Яндекс ID — основной, а без серверных ключей
-       открываем advanced-режим с ручным ID/секретом. */
-    wizard.method = 'yandex';
-    wizard.otherMethods = !available;
-    saveSetupFields();
-    renderSetup({ focusTitle: false });
-    maybeStartPrimaryYandex();
-    const option = document.getElementById(available ? 'yandex-start' : 'method-yandex');
-    if (option) option.focus({ preventScroll: true });
-    return;
-  }
-  /* Пользователь уже выбрал способ: состав способов обновляем, но ввод и
-     фокус сохраняем. */
+  yandexAuth.managed = managed;
+  if ($('#setup-view').hidden || wizard.method !== 'yandex') return;
   saveSetupFields();
   const focus = captureSetupFocus();
   renderSetup({ focusTitle: false });
   restoreSetupFocus(focus);
-  maybeStartPrimaryYandex();
-}
-
-function hasWizardInput() {
-  const fields = wizard.fields || {};
-  return Boolean(String(fields.user || '').trim() || fields.pass || fields.token || fields.clientID || fields.clientSecret);
+  maybeStartAdditionalYandex();
 }
 
 function captureSetupFocus() {
@@ -1649,23 +1511,62 @@ function restoreSetupFocus(snapshot) {
 function yandexStartFailureMessage(error) {
   const status = Number(error && error.status) || 0;
   if (status === 429) return 'Слишком много попыток, подождите минуту.';
-  if (status === 400) return yandexAuth.available === true
-    ? 'Сервер не настроен на вход через Яндекс. Выберите другой способ.'
-    : 'Проверьте ID и секрет OAuth-приложения Яндекса.';
+  if (status === 400) return 'Проверьте настройки QR-входа и попробуйте ещё раз.';
   if (status === 502) return 'Яндекс не выдал код. Подождите минуту и попробуйте ещё раз.';
   return friendlyError(error) || 'Не удалось получить код. Попробуйте ещё раз.';
+}
+
+async function resetYandexSetup() {
+  if (yandexAuth.managed) return;
+  setupStatus('Удаляем настройки…');
+  try {
+    await api('/api/oauth/yandex/setup', { method: 'DELETE', timeout: API_TIMEOUT.mutate });
+    yandexAuth.available = false;
+    yandexAuth.managed = false;
+    yandexAuth.status = 'idle';
+    setupStatus('');
+    renderSetup({ focusTitle: false });
+  } catch (error) {
+    setupStatus('');
+    setupError(friendlyError(error) || 'Не удалось изменить настройки QR-входа.');
+  }
+}
+
+async function saveYandexSetup() {
+  const clientID = String(wizard.fields.clientID || '').trim();
+  const clientSecret = String(wizard.fields.clientSecret || '').trim();
+  if (!clientID) { setFieldError($('#f-client'), 'Вставьте ClientID.'); return; }
+  if (!clientSecret) { setFieldError($('#f-secret'), 'Вставьте Client secret.'); return; }
+  const button = $('#yandex-setup-save');
+  if (button) setBusy(button, true);
+  setupStatus('Сохраняем настройки…');
+  try {
+    await api('/api/oauth/yandex/setup', {
+      method: 'POST',
+      timeout: API_TIMEOUT.external,
+      body: JSON.stringify({ clientId: clientID, clientSecret }),
+    });
+    yandexAuth.available = true;
+    yandexAuth.managed = false;
+    yandexAuth.status = 'idle';
+    delete wizard.fields.clientSecret;
+    setupStatus('');
+    renderSetup({ focusTitle: false });
+    startYandexDevice();
+  } catch (error) {
+    setupStatus('');
+    const field = error && error.data && error.data.field;
+    if (field === 'clientId') setFieldError($('#f-client'), friendlyError(error));
+    else if (field === 'clientSecret') setFieldError($('#f-secret'), friendlyError(error));
+    else setupError(friendlyError(error) || 'Не удалось сохранить настройки QR-входа.');
+  } finally {
+    if (button && button.isConnected) setBusy(button, false);
+  }
 }
 
 async function startYandexDevice() {
   if (setupBusy || yandexAuth.status === 'starting' || yandexAuth.status === 'waiting') return;
   saveSetupFields();
-  const credentials = {};
-  if (yandexAuth.available !== true) {
-    credentials.clientId = String(wizard.fields.clientID || '').trim();
-    credentials.clientSecret = String(wizard.fields.clientSecret || '').trim();
-    if (!credentials.clientId) { setFieldError($('#f-client'), 'Введите ID OAuth-приложения.'); return; }
-    if (!credentials.clientSecret) { setFieldError($('#f-secret'), 'Введите секрет OAuth-приложения.'); return; }
-  }
   const trigger = document.getElementById('yandex-start') || document.getElementById('yandex-retry');
   yandexAuth.status = 'starting';
   yandexAuth.message = '';
@@ -1678,7 +1579,7 @@ async function startYandexDevice() {
     data = await api('/api/oauth/yandex/device/start', {
       method: 'POST',
       timeout: API_TIMEOUT.external,
-      body: JSON.stringify({ name: YANDEX_ACCOUNT_NAME, ...credentials }),
+      body: JSON.stringify({ name: YANDEX_ACCOUNT_NAME }),
     });
   } catch (error) {
     failure = error;
@@ -1869,33 +1770,6 @@ function togglePassword() {
   input.focus({ preventScroll: true });
 }
 
-/* Инструкция «Как получить токен?» раскрывается на месте, без ухода со страницы. */
-function toggleTokenHelp() {
-  const help = document.getElementById('token-help');
-  const button = document.getElementById('token-help-toggle');
-  if (!help || !button) return;
-  const open = help.hidden;
-  help.hidden = !open;
-  wizard.tokenHelp = open;
-  button.setAttribute('aria-expanded', open ? 'true' : 'false');
-  if (open) announce('Инструкция, как получить токен');
-}
-
-async function copyTokenCommand(trigger) {
-  if (isBusyControl(trigger)) return;
-  setBusy(trigger, true);
-  try {
-    await copyText(TOKEN_COMMAND);
-    showToast({ type: 'ok', title: 'Команда скопирована', message: 'Выполните её в терминале и вставьте JSON из ответа.' });
-  } catch {
-    showToast({
-      type: 'error', title: 'Не удалось скопировать',
-      message: 'Выделите команду в инструкции и скопируйте вручную.',
-    });
-  } finally {
-    if (trigger && trigger.isConnected) setBusy(trigger, false);
-  }
-}
 
 /* --- тема ----------------------------------------------------------------- */
 
@@ -1910,11 +1784,9 @@ function currentTheme() {
 }
 
 function syncThemeControls() {
-  const dark = currentTheme() === 'dark';
-  for (const button of $$('.js-theme-toggle')) {
-    button.setAttribute('aria-pressed', dark ? 'true' : 'false');
-    button.setAttribute('aria-label', 'Тёмная тема');
-    button.title = 'Тёмная тема';
+  const theme = currentTheme();
+  for (const button of $$('.js-theme-set')) {
+    button.setAttribute('aria-pressed', button.dataset.themeValue === theme ? 'true' : 'false');
   }
 }
 
@@ -1930,9 +1802,10 @@ function applyTheme(theme, persist) {
   syncThemeControls();
 }
 
-for (const button of $$('.js-theme-toggle')) {
+for (const button of $$('.js-theme-set')) {
   button.addEventListener('click', () => {
-    applyTheme(currentTheme() === 'dark' ? 'light' : 'dark', true);
+    applyTheme(button.dataset.themeValue, true);
+    announce(button.dataset.themeValue === 'dark' ? 'Тёмная тема' : 'Светлая тема');
   });
 }
 syncThemeControls();
@@ -5298,8 +5171,9 @@ $('#setup-body').addEventListener('keydown', (event) => {
   const target = event.target;
   if (!target || target.tagName !== 'INPUT' || target.disabled) return;
   event.preventDefault();
-  if (wizard.method === 'yandex') startYandexDevice();
-  else onSetupNext();
+  if (wizard.method === 'yandex') {
+    startYandexDevice();
+  } else onSetupNext();
 });
 $('#setup-body').addEventListener('input', (event) => {
   clearFieldError(event.target);
@@ -5312,16 +5186,12 @@ $('#setup-body').addEventListener('submit', (event) => {
   runConnect();
 });
 $('#setup-body').addEventListener('click', (event) => {
-  if (event.target.closest('#show-other-methods')) { openOtherMethods(); return; }
-  if (event.target.closest('#show-yandex-main')) { backToYandex(); return; }
   const method = event.target.closest('[data-method]');
   if (method) { chooseMethod(method.dataset.method); return; }
+  if (event.target.closest('#yandex-setup-reset')) { resetYandexSetup(); return; }
+  if (event.target.closest('#yandex-setup-save')) { saveYandexSetup(); return; }
   if (event.target.closest('#yandex-start, #yandex-retry')) { startYandexDevice(); return; }
   if (event.target.closest('#yandex-cancel')) { cancelYandexAttempt(); return; }
-  const help = event.target.closest('#token-help-toggle');
-  if (help) { toggleTokenHelp(); return; }
-  const copy = event.target.closest('#token-copy');
-  if (copy) { copyTokenCommand(copy); return; }
   if (event.target.closest('#f-pass-toggle')) { togglePassword(); }
 });
 

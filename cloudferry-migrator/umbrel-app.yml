@@ -82,6 +82,7 @@ permissions:
 
 backupIgnore:
   - data/cache/*
+  - data/private/*
   - data/run/*
   - data/rclone/rclone.conf
 

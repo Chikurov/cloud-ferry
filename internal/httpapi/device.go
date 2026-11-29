@@ -141,12 +141,16 @@ func (s *Server) handleDeviceStart(w http.ResponseWriter, r *http.Request) {
 // themselves are never returned.
 func (s *Server) handleYandexStatus(w http.ResponseWriter, r *http.Request) {
 	_, _, available := s.yandexServerCredentials()
-	writeJSON(w, http.StatusOK, map[string]bool{"available": available})
+	managed := s.yandexCreds != nil && s.yandexCreds.managedByEnv()
+	writeJSON(w, http.StatusOK, map[string]bool{"available": available, "managed": managed})
 }
 
 // yandexServerCredentials reports the app's own OAuth app credentials. Both
 // parts must be set: a lone client id cannot refresh a token later.
 func (s *Server) yandexServerCredentials() (clientID, clientSecret string, ok bool) {
+	if s.yandexCreds != nil {
+		return s.yandexCreds.credentials()
+	}
 	return s.cfg.YandexClientID, s.cfg.YandexClientSecret,
 		s.cfg.YandexClientID != "" && s.cfg.YandexClientSecret != ""
 }

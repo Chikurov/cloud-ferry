@@ -59,6 +59,10 @@ type Config struct {
 	// user only enters the confirmation code.
 	YandexClientID     string
 	YandexClientSecret string
+	// YandexCredentialsPath is where a one-time in-app setup stores the OAuth
+	// app credentials. Environment credentials take priority and are never
+	// written to this file.
+	YandexCredentialsPath string
 }
 
 // Server serves the UI and the JSON API.
@@ -66,6 +70,8 @@ type Server struct {
 	accountJobsMu sync.RWMutex
 	cfg           Config
 	mux           *http.ServeMux
+
+	yandexCreds *yandexCredentials
 
 	flowsMu          sync.Mutex
 	flows            map[string]*deviceFlow
@@ -91,14 +97,15 @@ func New(cfg Config) (*Server, error) {
 	cfg.YandexClientID = strings.TrimSpace(cfg.YandexClientID)
 	cfg.YandexClientSecret = strings.TrimSpace(cfg.YandexClientSecret)
 	s := &Server{
-		cfg:       cfg,
-		mux:       http.NewServeMux(),
-		flows:     map[string]*deviceFlow{},
-		completed: map[string]deviceFlowResult{},
-		cloud:     newCloudInformer(cfg.Store, cfg.Rclone, time.Now),
-		folders:   newCloudFoldersCache(time.Now),
-		sizes:     newCloudSizesCache(time.Now),
-		files:     newCloudFilesCache(time.Now),
+		cfg:         cfg,
+		yandexCreds: newYandexCredentials(cfg.YandexCredentialsPath, cfg.YandexClientID, cfg.YandexClientSecret),
+		mux:         http.NewServeMux(),
+		flows:       map[string]*deviceFlow{},
+		completed:   map[string]deviceFlowResult{},
+		cloud:       newCloudInformer(cfg.Store, cfg.Rclone, time.Now),
+		folders:     newCloudFoldersCache(time.Now),
+		sizes:       newCloudSizesCache(time.Now),
+		files:       newCloudFilesCache(time.Now),
 	}
 	if err := s.routes(); err != nil {
 		return nil, err
@@ -180,6 +187,8 @@ func (s *Server) routes() error {
 	s.mux.HandleFunc("POST /api/oauth/yandex/start", s.handleYandexAuthURL)
 	s.mux.HandleFunc("POST /api/oauth/yandex/finish", s.handleYandexFinish)
 	s.mux.HandleFunc("GET /api/oauth/yandex/status", s.handleYandexStatus)
+	s.mux.HandleFunc("POST /api/oauth/yandex/setup", s.handleYandexSetup)
+	s.mux.HandleFunc("DELETE /api/oauth/yandex/setup", s.handleYandexSetupClear)
 	s.mux.HandleFunc("POST /api/oauth/yandex/device/start", s.handleDeviceStart)
 	s.mux.HandleFunc("GET /api/oauth/yandex/device/{id}", s.handleDeviceStatus)
 	s.mux.HandleFunc("DELETE /api/oauth/yandex/device/{id}", s.handleDeviceCancel)
