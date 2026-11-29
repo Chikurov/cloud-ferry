@@ -159,9 +159,9 @@ func (s *Server) handleCloudFiles(w http.ResponseWriter, r *http.Request) {
 }
 
 // cleanCloudFilesPath validates a path relative to the cloud root exactly like
-// a download source. An empty path is the root of the remote.
+// a download source. An empty path is the root of the remote; otherwise the
+// spelling is significant, including spaces at either end.
 func cleanCloudFilesPath(raw string) (string, error) {
-	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return "", nil
 	}

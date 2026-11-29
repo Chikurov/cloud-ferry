@@ -133,7 +133,7 @@ func TestExistingFoldersNormalisesSelection(t *testing.T) {
 		"accountId": accountID,
 		"destPath":  dest + "/",
 		"sourcePaths": []string{
-			"/Фото/", " Фото ", "Фото/2024", "B//sub", "B/sub/",
+			"/Фото/", "Фото", "Фото/2024", "B//sub", "B/sub/",
 		},
 	})
 	if resp.StatusCode != http.StatusOK {

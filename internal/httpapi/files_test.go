@@ -154,6 +154,44 @@ func TestCloudFilesSuccess(t *testing.T) {
 	}
 }
 
+// A cloud folder may end with a space: it is part of the name, not request
+// formatting, so it must reach rclone and come back in the answer.
+func TestCloudFilesPreservesTrailingSpaceInPath(t *testing.T) {
+	_, server, engine, accountID := filesTestServer(t)
+	setCloudList(engine,
+		map[string]any{"Name": "a.txt", "IsDir": false, "Size": 1},
+	)
+
+	const folder = "прелесть "
+	resp, body := getFiles(t, server, accountID, "path="+url.QueryEscape(folder))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, body = %v", resp.StatusCode, body)
+	}
+	if body["path"] != folder {
+		t.Fatalf("path = %q, want %q", body["path"], folder)
+	}
+	call, ok := engine.find("operations/list")
+	if !ok {
+		t.Fatal("operations/list was not called")
+	}
+	if call.input["remote"] != folder {
+		t.Fatalf("remote = %q, want %q", call.input["remote"], folder)
+	}
+
+	// The trimmed spelling names another folder, so it must not be served
+	// from the cache entry above.
+	resp, body = getFiles(t, server, accountID, "path="+url.QueryEscape("прелесть"))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("trimmed status = %d, body = %v", resp.StatusCode, body)
+	}
+	if body["path"] != "прелесть" {
+		t.Fatalf("trimmed path = %q, want %q", body["path"], "прелесть")
+	}
+	if got := engine.count("operations/list"); got != 2 {
+		t.Fatalf("operations/list calls = %d, want 2 for two distinct folders", got)
+	}
+}
+
 func TestCloudFilesRootAndEmptyFolder(t *testing.T) {
 	_, server, engine, accountID := filesTestServer(t)
 	setCloudList(engine,

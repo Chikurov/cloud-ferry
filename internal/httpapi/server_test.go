@@ -1435,7 +1435,7 @@ func TestCreateJobSourcePathsNormalised(t *testing.T) {
 
 	resp, body := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs", map[string]any{
 		"accountId":   accountID,
-		"sourcePaths": []string{" B/", "A", "A/sub", "A", "/B/"},
+		"sourcePaths": []string{"B/", "A", "A/sub", "A", "/B/"},
 		"destPath":    testDownload("/downloads/norm"),
 	})
 	if resp.StatusCode != http.StatusCreated {
@@ -1444,6 +1444,24 @@ func TestCreateJobSourcePathsNormalised(t *testing.T) {
 	paths, _ := body["sourcePaths"].([]any)
 	if len(paths) != 2 || paths[0] != "A" || paths[1] != "B" {
 		t.Fatalf("sourcePaths = %v, want [A B]", body["sourcePaths"])
+	}
+}
+
+func TestCreateJobPreservesTrailingSpaceInSourcePath(t *testing.T) {
+	server, _, _ := newTestServer(t)
+	accountID := createTestAccount(t, server)
+
+	resp, body := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs", map[string]any{
+		"accountId":   accountID,
+		"sourcePaths": []string{"прелесть "},
+		"destPath":    testDownload("/downloads/trailing-space"),
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("status = %d, body = %v", resp.StatusCode, body)
+	}
+	paths, _ := body["sourcePaths"].([]any)
+	if len(paths) != 1 || paths[0] != "прелесть " {
+		t.Fatalf("sourcePaths = %v, want exact trailing space", body["sourcePaths"])
 	}
 }
 
@@ -1668,7 +1686,7 @@ func TestCreateJobSourceFilesNormalised(t *testing.T) {
 
 	resp, body := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs", map[string]any{
 		"accountId":   accountID,
-		"sourceFiles": []string{" B/g.txt/", "A/f.txt", "A/f.txt"},
+		"sourceFiles": []string{"B/g.txt/", "A/f.txt", "A/f.txt"},
 		"destPath":    testDownload("/downloads/files-norm"),
 	})
 	if resp.StatusCode != http.StatusCreated {

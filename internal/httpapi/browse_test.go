@@ -281,6 +281,47 @@ func TestCloudFolders(t *testing.T) {
 	}
 }
 
+func TestCloudFoldersPreservesTrailingSpaceInPath(t *testing.T) {
+	const folder = "прелесть "
+	cases := []struct {
+		name    string
+		request string
+	}{
+		{"plain", folder},
+		{"surrounding slashes", "/" + folder + "/"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			_, server, engine := newRootedServer(t, []string{root}, root)
+			accountID := createTestAccount(t, server)
+
+			resp, body := getJSON(t, server, "/api/accounts/"+accountID+"/folders?path="+url.QueryEscape(tc.request))
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("status = %d, body = %v", resp.StatusCode, body)
+			}
+			if body["path"] != folder {
+				t.Fatalf("path = %q, want %q", body["path"], folder)
+			}
+			dirs, _ := body["dirs"].([]any)
+			if len(dirs) != 1 {
+				t.Fatalf("dirs = %v", dirs)
+			}
+			first, _ := dirs[0].(map[string]any)
+			if first["path"] != folder+"/Фото" {
+				t.Fatalf("dir path = %q, want %q", first["path"], folder+"/Фото")
+			}
+			call, ok := engine.find("operations/list")
+			if !ok {
+				t.Fatal("operations/list was not called")
+			}
+			if call.input["remote"] != folder {
+				t.Fatalf("remote = %q, want %q", call.input["remote"], folder)
+			}
+		})
+	}
+}
+
 func TestCloudFoldersEmptyPathIsRemoteRoot(t *testing.T) {
 	root := t.TempDir()
 	_, server, _ := newRootedServer(t, []string{root}, root)

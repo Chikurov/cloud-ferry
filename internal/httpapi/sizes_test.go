@@ -147,7 +147,7 @@ func TestCloudSizesSuccess(t *testing.T) {
 
 	resp, body := postSizes(t, server, map[string]any{
 		"accountId": " acc1 ",
-		"paths":     []string{" /Фотографии ", "Документы/2024", "Пустая"},
+		"paths":     []string{"/Фотографии/", "Документы/2024", "Пустая"},
 	})
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d, body = %v", resp.StatusCode, body)

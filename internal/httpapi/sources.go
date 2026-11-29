@@ -44,7 +44,7 @@ func writeFieldError(w http.ResponseWriter, status int, field, message string) {
 // explicit empty array means the whole disk. Files may be combined with the
 // folder list, but not with the legacy single folder.
 func parseSources(sourcePath string, sourcePaths, sourceFiles *[]string) (jobs.Source, error) {
-	legacy := strings.TrimSpace(sourcePath)
+	legacy := sourcePath
 	if legacy != "" && (sourcePaths != nil || sourceFiles != nil) {
 		field := "sourcePaths"
 		if sourcePaths == nil {
@@ -182,7 +182,7 @@ func normalizeSourceFiles(raw []string) ([]string, error) {
 // length. The cloud root itself is not selectable: an empty choice means the
 // whole disk.
 func normalizeSourcePath(raw string) (string, error) {
-	value := strings.TrimSpace(raw)
+	value := raw
 	if value == "" {
 		return "", errors.New("Укажите папку в облаке.")
 	}

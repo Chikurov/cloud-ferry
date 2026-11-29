@@ -928,7 +928,9 @@ func (s *Server) handleWidget(w http.ResponseWriter, r *http.Request) {
 // --- validation -------------------------------------------------------------
 
 func cleanSourcePath(p string) (string, error) {
-	p = strings.TrimSpace(strings.Trim(p, "/"))
+	// Only surrounding slashes are noise. A space at either end, including a
+	// trailing one, can be part of the real cloud folder name.
+	p = strings.Trim(p, "/")
 	if p == "" {
 		return "", nil
 	}
