@@ -313,19 +313,6 @@ sudo docker logs --tail=100 <api|rclone>
 - `DOWNLOADS_DIR ... must be an absolute path` — укажите абсолютный путь
   (в контейнере это `/downloads`).
 
-## Что не проверено в этой среде
-
-Docker и Umbrel здесь недоступны, поэтому не проверялись вживую:
-
-- multi-arch сборка `docker buildx` и шаг `HEALTHCHECK` в образе;
-- `make check-image` и `make release-tag` с проверками реестра (нет Docker);
-  digest, архитектуры и публичность `0.3.1` сверены напрямую через Registry API
-  GHCR: `sha256:70cbd481…347d`, `linux/amd64` + `linux/arm64`, анонимный pull
-  отдаёт 200;
-- сам workflow на GitHub Actions (локально проверены только YAML и shell-шаги);
-- официальный линтер Umbrel (`make lint`);
-- `hooks/pre-start` и виджет на устройстве.
-
 ## Чего не делать
 
 - Не ставить тег до того, как пин закоммичен, и не переставлять уже
