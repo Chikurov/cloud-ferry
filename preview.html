@@ -913,20 +913,17 @@ ul, dl, dd { margin: 0; padding: 0; }
 .method-switch {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px;
-  padding: 4px;
-  border-radius: var(--r-control);
-  background: var(--surface-sunken);
+  gap: 8px;
 }
 .method-option {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 38px;
-  padding: 4px 10px;
-  border: 1px solid transparent;
-  border-radius: var(--r-sm);
-  background: transparent;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--r-control);
+  background: var(--surface-raised);
   color: var(--ink-soft);
   font-size: var(--text-sm);
   font-weight: 500;
@@ -935,15 +932,14 @@ ul, dl, dd { margin: 0; padding: 0; }
   cursor: pointer;
   transition: color var(--duration), background-color var(--duration), border-color var(--duration);
 }
-.method-option:hover { color: var(--ink); }
+.method-option:hover { color: var(--ink); border-color: var(--accent); }
 .method-option[aria-checked="true"] {
   border-color: var(--accent);
-  background: var(--surface-raised);
+  background: var(--accent-soft);
   color: var(--accent);
-  box-shadow: var(--shadow);
+  box-shadow: none;
 }
 /* Яндекс-вход — основной способ: занимает всю строку над двумя запасными. */
-.method-switch { grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); }
 /* Вход через Яндекс: панель с кодом подтверждения. */
 .yandex-intro { display: grid; gap: 12px; justify-items: start; }
 .yandex-panel {
@@ -1857,6 +1853,8 @@ input:focus, select:focus, textarea:focus {
   overflow-y: auto;
 }
 .review-list { display: grid; gap: 12px; margin: 0; }
+.review-notice { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--amber-border); border-radius: var(--r-control); background: var(--amber-tint); color: var(--amber); font-size: var(--text-sm); line-height: 20px; }
+.review-notice strong { font-weight: 600; }
 .review-row {
   display: grid;
   grid-template-columns: 92px minmax(0, 1fr);
@@ -2000,6 +1998,7 @@ input:focus, select:focus, textarea:focus {
 .account-chip:focus-visible,
 .menu-item:focus-visible,
 .method-option:focus-visible,
+.theme-choice-option:focus-visible,
 .token-help-toggle:focus-visible,
 .field-action:focus-visible,
 .brand:focus-visible,
@@ -2289,6 +2288,12 @@ body:has(dialog[open]) { overflow: hidden; }
 .account-probe-result--ok { background: var(--ok-tint); color: var(--ok); }
 .account-probe-result--error { background: var(--amber-tint); color: var(--amber); }
 .account-probe-result--busy { background: var(--accent-soft); color: var(--accent); }
+.account-theme { display:grid; gap:8px; padding:10px 12px; border:1px solid var(--hairline); border-radius:var(--r-control); background:var(--surface-raised); }
+.account-theme-title { color:var(--ink); font-size:var(--text-sm); font-weight:600; line-height:18px; }
+.theme-choice { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+.theme-choice-option { min-height:38px; padding:4px 10px; border:1px solid var(--border-control); border-radius:var(--r-sm); background:var(--surface-raised); color:var(--ink-soft); font-size:var(--text-sm); font-weight:500; line-height:18px; cursor:pointer; }
+.theme-choice-option:hover { border-color:var(--accent); color:var(--ink); }
+.theme-choice-option[aria-pressed="true"] { border-color:var(--accent); background:var(--accent-soft); color:var(--accent); }
 
 /* П4: офлайн — полоса в потоке под шапкой. Она не перекрывает ячейки и не
    переводит фокус: данные остаются последними известными. */
@@ -2391,7 +2396,7 @@ body:has(dialog[open]) { overflow: hidden; }
 
 /* ── 19. Флоу «Новое скачивание» (design v2) ───────────────────────────────
    Каркас: шапка 114 / тело со скроллом / футер 76 (с alert 102). Ширина 480,
-   ≤640 — полноэкранный лист. Все состояния и тексты — docs/design/flow-v2.md. */
+   ≤640 — полноэкранный лист. См. docs/USER-GUIDE.md. */
 
 .modal--flow {
   width: min(480px, calc(100vw - 32px));
@@ -3465,12 +3470,6 @@ body:has(dialog[open]) { overflow: hidden; }
 .account-chip { width:40px; justify-content:center; padding:0; background:var(--surface); }
 /* Переключатель темы: иконка показывает текущую тему, aria-pressed —
    состояние для скринридера. */
-.theme-toggle { flex:none; width:40px; min-width:40px; height:40px; padding:0; color:var(--muted); }
-.theme-toggle:hover { color:var(--ink); background:var(--surface-sunken); }
-.theme-toggle--setup { margin-left:4px; }
-.theme-icon--sun { display:none; }
-[data-theme="dark"] .theme-icon--sun { display:block; }
-[data-theme="dark"] .theme-icon--moon { display:none; }
 #home-view { display:flex; flex-direction:column; align-items:stretch; justify-content:flex-start; gap:12px; margin-top:18px; }
 .drive-row,.cell--now { background:var(--surface); border:1px solid var(--hairline); border-radius:18px; box-shadow:0 2px 5px #10062006; }
 .drive-row { display:flex; align-items:center; gap:12px; padding:17px; }
@@ -3575,17 +3574,32 @@ body:has(dialog[open]) { overflow: hidden; }
 
 /* Shared control geometry and hierarchy for the two themes. */
 .setup-brand { width:min(100%,520px); justify-content:flex-start; font-size:20px; }
-.setup-brand .theme-toggle { margin-inline-start:auto; }
 .setup-card { gap:14px; }
 .setup-title { line-height:1.2; font-size:clamp(21px,4vw,26px); }
 #setup-body { gap:20px; }
 .setup-hint:empty, .job-error:empty { display:none; }
 .setup-actions { border-top:1px solid var(--hairline); padding-top:14px; }
-.method-option { border-radius:8px; }
-.method-option[aria-checked="true"] { border-color:transparent; box-shadow:0 1px 4px #0002; }
 .yandex-hint .btn { color:var(--on-accent); text-decoration:none; }
 .drive-name small { display:block; margin-top:2px; }
-#drive-picker { appearance:auto; width:100%; min-height:32px; min-width:0; padding:0 4px 0 0; border:0; color:var(--ink); background:var(--surface); font:inherit; font-weight:600; }
+.drive-picker-wrap { position:relative; display:inline-flex; align-items:center; max-width:100%; }
+#drive-picker {
+  appearance:none;
+  width:auto;
+  max-width:100%;
+  min-height:32px;
+  min-width:0;
+  padding:2px 28px 2px 2px;
+  border:0;
+  border-radius:8px;
+  color:var(--ink);
+  background:transparent;
+  font:inherit;
+  font-weight:600;
+  cursor:pointer;
+}
+#drive-picker:hover { background:var(--surface-sunken); }
+#drive-picker:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
+.drive-picker-caret { position:absolute; right:5px; width:20px; height:20px; color:var(--accent); pointer-events:none; }
 #job-list { gap:0; border:1px solid var(--hairline); background:var(--surface); border-radius:16px; }
 #job-list:empty { display:none; }
 #job-list .job-row { padding:10px 16px 14px; border:0; border-radius:0; background:transparent; box-shadow:none; }
@@ -3593,15 +3607,31 @@ body:has(dialog[open]) { overflow: hidden; }
 .job-row .task-head h2 { font-size:15px; }
 .job-row .task-stats { font-size:13px; }
 .job-row .now-body { margin-top:2px; gap:6px; }
-.job-row .task-head button { width:40px; border-radius:10px; background:transparent; color:var(--muted); }
-.job-row .task-head button:hover { background:var(--surface-sunken); color:var(--ink); }
 .root-files { margin:8px 0 0; padding:0; }
-@media(max-width:460px) {
-  .method-switch { grid-template-columns:repeat(auto-fit,minmax(82px,1fr)); }
-  .method-option { font-size:13px; padding-inline:4px; }
-}
-
 .job-row .destination-link { justify-self:start; min-height:32px; padding-inline:0; font-size:13px; }
+.job-files-toggle { justify-self:start; min-height:32px; gap:4px; padding-inline:0; font-size:13px; color:var(--accent); }
+.job-files-chevron { width:16px; height:16px; transition:transform var(--duration) var(--ease); }
+.job-files-toggle[aria-expanded="true"] .job-files-chevron { transform:rotate(180deg); }
+.job-files { display:grid; gap:8px; max-height:320px; margin-top:2px; padding-top:10px; overflow:auto; border-top:1px solid var(--hairline); }
+.job-files-summary, .job-files-more, .job-files-status { margin:0; color:var(--muted); font-size:var(--text-xs); line-height:18px; }
+.job-files-status--error { color:var(--err); }
+.job-files-status--warning { color:var(--amber); }
+.job-files .btn { justify-self:start; }
+.job-files-more.btn { min-height:32px; padding-inline:0; font-size:13px; }
+.job-files-list { display:grid; gap:6px; margin:0; padding:0; list-style:none; }
+.job-files-list li { display:grid; grid-template-columns:16px minmax(0,1fr) auto; column-gap:8px; row-gap:2px; align-items:baseline; min-width:0; }
+.job-file-state { grid-row:1 / span 2; display:inline-flex; align-items:center; justify-content:center; width:16px; height:18px; color:var(--muted); }
+.job-file-state .icon { width:14px; height:14px; }
+.job-file[data-state="done"] .job-file-state { color:var(--ok); }
+.job-file[data-state="active"] .job-file-state { color:var(--accent); }
+.job-file[data-state="pending"] .job-file-state,
+.job-file[data-state="pending"] .job-file-path { color:var(--muted); }
+.job-file-dot { width:6px; height:6px; border-radius:50%; background:currentColor; }
+.job-file-spinner { width:12px; height:12px; border:1.5px solid var(--border-strong); border-top-color:var(--accent); border-radius:50%; animation:spin .8s linear infinite; }
+.job-file-state-text { grid-column:2; grid-row:2; color:var(--accent); font-size:var(--text-xs); line-height:16px; }
+.job-file-path { overflow-wrap:anywhere; font-size:var(--text-sm); line-height:18px; }
+.job-file-size { color:var(--muted); font-size:var(--text-xs); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.job-files-more { padding-top:2px; }
 
 .code-row { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
 .yandex-intro .control { width:100%; }
@@ -3660,10 +3690,7 @@ body:has(dialog[open]) { overflow: hidden; }
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7.2 18a4.2 4.2 0 0 1-.4-8.38A5.6 5.6 0 0 1 17.6 10.6 3.7 3.7 0 0 1 17 18H7.2Z"/></svg>
       </span>
       <span>Cloud Ferry</span>
-      <button class="btn btn--ghost btn--icon theme-toggle js-theme-toggle" type="button" aria-label="Тёмная тема" aria-pressed="false" title="Тёмная тема">
-        <svg class="icon theme-icon theme-icon--moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z"/></svg>
-        <svg class="icon theme-icon theme-icon--sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 3v2m0 14v2M5.6 5.6l1.4 1.4m10 10 1.4 1.4M3 12h2m14 0h2M5.6 18.4l1.4-1.4m10-10 1.4-1.4"/></svg>
-        </button>
+
     </div>
 
     <div class="setup-card">
@@ -3687,10 +3714,7 @@ body:has(dialog[open]) { overflow: hidden; }
       </a>
       <div class="shell-actions">
         <button class="btn btn--quiet btn--icon" id="add-drive" type="button" title="Подключить диск" aria-label="Подключить диск" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
-        <button class="btn btn--ghost btn--icon theme-toggle js-theme-toggle" type="button" aria-label="Тёмная тема" aria-pressed="false" title="Тёмная тема">
-          <svg class="icon theme-icon theme-icon--moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z"/></svg>
-          <svg class="icon theme-icon theme-icon--sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 3v2m0 14v2M5.6 5.6l1.4 1.4m10 10 1.4 1.4M3 12h2m14 0h2M5.6 18.4l1.4-1.4m10-10 1.4-1.4"/></svg>
-        </button>
+
         <span id="offline-dot" class="offline-dot" title="Нет связи с сервером" hidden><span class="sr-only">Нет связи с сервером</span></span>
         <div class="account" id="account-wrap" hidden>
           <button class="account-chip" id="account-chip" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="account-dialog">
@@ -3851,11 +3875,20 @@ body:has(dialog[open]) { overflow: hidden; }
       </section>
 
       <p class="account-probe-result" id="account-probe-result" role="status" aria-live="polite" hidden></p>
+
+      <section class="account-theme" aria-labelledby="account-theme-title">
+        <h3 class="account-theme-title" id="account-theme-title">Тема</h3>
+        <div class="theme-choice" role="group" aria-label="Тема оформления">
+          <button class="theme-choice-option js-theme-set" type="button" data-theme-value="light" aria-pressed="false">Светлая</button>
+          <button class="theme-choice-option js-theme-set" type="button" data-theme-value="dark" aria-pressed="false">Тёмная</button>
+        </div>
+      </section>
     </div>
   </dialog>
 
   <div id="toasts" class="toasts"></div>
   <p id="live" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
+  <script src="/qr.js"></script>
 <dialog id="demo-provider" class="modal modal--confirm"><div class="modal-head"><h2 class="modal-title">Демо входа через Яндекс</h2></div><p class="modal-text">Используется учебный аккаунт.</p><form method="dialog" class="modal-actions"><button class="btn btn--primary" id="demo-approve" type="button">Подтвердить вход</button><button class="btn btn--quiet">Назад</button></form></dialog>
 <script>
 /* Offline demonstration transport. This script is embedded only in preview.html. */
@@ -4015,12 +4048,15 @@ body:has(dialog[open]) { overflow: hidden; }
 <script>
 'use strict';
 
-/* Способы входа. «Войти через Яндекс» — основной, когда сервер настроен:
-   пароль приложения и токен остаются запасными и видны ниже. */
+/* Визуальная часть входа: два способа, QR-настройка и поля. Логика
+   (запросы, таймеры, создание аккаунта) остаётся в app.js. */
+
+/* --- setup wizard --------------------------------------------------------- */
+
+/* Два способа входа видны сразу, без дополнительного уровня навигации. */
 const SETUP_METHODS = {
-  yandex: 'Яндекс ID',
-  webdav: 'Пароль приложения',
-  'yandex-token': 'Токен',
+  yandex: 'Яндекс ID (QR)',
+  webdav: 'Логин и пароль',
 };
 
 const YANDEX_DEVICE_URL = 'https://oauth.yandex.ru/device';
@@ -4032,10 +4068,8 @@ function setupFieldValue(name) {
   return escapeHtml(wizard.fields[name] || '');
 }
 
-/* Сегменты-переключатели: все доступные способы видны сразу, выбор не теряет
-   ввод. Основной способ показываем первым. */
 function availableMethods() {
-  return Object.keys(SETUP_METHODS).filter((method) => method !== 'yandex' || yandexAuth.available === true || wizard.customOAuth);
+  return ['yandex', 'webdav'];
 }
 
 function methodSwitch() {
@@ -4050,8 +4084,8 @@ function loginFields() {
   return `
     <form class="setup-form" id="setup-form" novalidate autocomplete="on">
       <div class="control">
-        <label class="control-label" for="f-user">Логин Яндекса</label>
-        <input id="f-user" name="username" type="text" autocomplete="username" inputmode="text" spellcheck="false" autocapitalize="none" autocorrect="off" placeholder="Логин на Яндексе" value="${setupFieldValue('user')}">
+        <label class="control-label" for="f-user">Логин без @yandex.ru</label>
+        <input id="f-user" name="username" type="text" autocomplete="username" inputmode="text" spellcheck="false" autocapitalize="none" autocorrect="off" placeholder="Например, ivan.petrov" value="${setupFieldValue('user')}">
       </div>
       <div class="control">
         <label class="control-label" for="f-pass">Пароль приложения</label>
@@ -4060,21 +4094,8 @@ function loginFields() {
           <button class="field-action" type="button" id="f-pass-toggle" aria-label="Показать пароль" aria-pressed="false" title="Показать пароль">${icon('eye')}</button>
         </div>
       </div>
-      <p class="note" id="webdav-note"><a href="https://id.yandex.ru/security/app-passwords" target="_blank" rel="noreferrer">Создать пароль приложения в Яндекс ID ↗</a></p>
-      <button class="sr-only" type="submit" tabindex="-1" aria-hidden="true">Подключиться</button>
-    </form>`;
-}
-
-function tokenFields() {
-  return `
-    <form class="setup-form" id="setup-form" novalidate autocomplete="off">
-      <div class="control control--token">
-        <div class="control-head">
-          <label class="control-label" for="f-token">Токен</label>
-          <button class="token-help-toggle" type="button" id="token-help-toggle">${icon('code')}Как получить токен?</button>
-        </div>
-        <textarea id="f-token" name="token" rows="3" spellcheck="false" autocapitalize="none" autocorrect="off" autocomplete="off" placeholder="Вставьте токен или JSON из ответа">${setupFieldValue('token')}</textarea>
-      </div>
+      <p class="note" id="webdav-note">Вход по логину и паролю доступен только с активной подпиской Яндекс 360. QR-вход работает без подписки.</p>
+      <p class="note" id="webdav-login-note">Логин — без <code>@yandex.ru</code>, пароль — приложения. <a href="https://id.yandex.ru/security/app-passwords" target="_blank" rel="noreferrer">Создать пароль приложения ↗</a></p>
       <button class="sr-only" type="submit" tabindex="-1" aria-hidden="true">Подключиться</button>
     </form>`;
 }
@@ -4082,11 +4103,7 @@ function tokenFields() {
 /* --- вход через Яндекс: код подтверждения -------------------------------- */
 
 function formatUserCode(value) {
-  const code = String(value || '').trim().toUpperCase();
-  if (!code) return '';
-  if (code.includes('-')) return code;
-  if (/^[A-Z0-9]{8}$/.test(code)) return `${code.slice(0, 4)}-${code.slice(4)}`;
-  return code;
+  return String(value || '').trim();
 }
 
 function formatCountdown(seconds) {
@@ -4103,30 +4120,46 @@ function safeHttpUrl(value, fallback) {
 }
 
 function yandexIdleFields() {
+  if (yandexAuth.available === true) {
+    return `
+      <div class="yandex-intro" id="yandex-intro">
+        <p class="note" id="yandex-note">QR-код создаётся автоматически. Отсканируйте его телефоном и подтвердите доступ; код действует 10 минут.</p>
+        <button class="btn btn--primary" type="button" id="yandex-start">Войти через Яндекс</button>
+        ${yandexAuth.managed ? '' : '<button class="btn btn--link" type="button" id="yandex-setup-reset">Изменить настройки QR</button>'}
+      </div>`;
+  }
   return `
     <div class="yandex-intro" id="yandex-intro">
-      ${yandexAuth.available ? '<p class="note" id="yandex-note">Подтвердите вход в своём аккаунте Яндекса.</p>' : `
-        <div class="control">
-          <label class="control-label" for="f-client">ID OAuth-приложения</label>
-          <input id="f-client" type="text" autocomplete="off" spellcheck="false" value="${setupFieldValue('clientID')}">
-        </div>
-        <div class="control">
-          <label class="control-label" for="f-secret">Секрет приложения</label>
-          <input id="f-secret" type="password" autocomplete="off" value="${setupFieldValue('clientSecret')}">
-        </div>
-        <p class="note"><a href="https://oauth.yandex.ru/client/new" target="_blank" rel="noreferrer">Создать приложение в Яндексе ↗</a> с доступом к чтению Диска.</p>`}
-      <button class="btn btn--primary" type="button" id="yandex-start">Получить код</button>
+      <p class="note">QR-вход ещё не настроен. Это одноразовая настройка Cloud Ferry на этом сервере.</p>
+      <ol class="setup-steps">
+        <li>Откройте <a href="https://oauth.yandex.ru/client/new" target="_blank" rel="noreferrer">oauth.yandex.ru/client/new ↗</a>.</li>
+        <li>Выберите тип «Для авторизации пользователей» и доступ <code>cloud_api:disk.read</code>.</li>
+        <li>Скопируйте из приложения ID и секрет.</li>
+      </ol>
+      <div class="control">
+        <label class="control-label" for="f-client">ClientID</label>
+        <input id="f-client" name="clientId" type="text" autocomplete="off" spellcheck="false" autocapitalize="none" autocorrect="off" value="${setupFieldValue('clientID')}">
+      </div>
+      <div class="control">
+        <label class="control-label" for="f-secret">Client secret</label>
+        <input id="f-secret" name="clientSecret" type="password" autocomplete="off" value="${setupFieldValue('clientSecret')}">
+      </div>
+      <button class="btn btn--primary" type="button" id="yandex-setup-save">Сохранить и получить QR</button>
     </div>`;
 }
-
 function yandexWaitingFields() {
   const code = formatUserCode(yandexAuth.userCode);
   const url = safeHttpUrl(yandexAuth.verificationUrl, YANDEX_DEVICE_URL);
   return `
     <div class="yandex-panel" id="yandex-panel">
+      <div class="yandex-qr" id="yandex-qr" aria-label="QR-код для входа через Яндекс"></div>
+      <p class="yandex-qr-hint">Наведите камеру телефона на QR-код или откройте страницу Яндекса вручную.</p>
       <p class="control-label" id="yandex-code-label">Код для входа</p>
-      <div class="code-row"><p class="yandex-code" id="yandex-code" tabindex="-1" aria-labelledby="yandex-code-label">${escapeHtml(code)}</p><button type="button" class="btn btn--quiet btn--icon" id="copy-device-code" aria-label="Скопировать код" title="Скопировать код">${icon('copy')}</button></div>
-      <p class="yandex-hint"><a class="btn btn--primary" href="${escapeHtml(url)}" target="_blank" rel="noreferrer">Ввести код в Яндексе ↗</a></p>
+      <div class="code-row">
+        <p class="yandex-code" id="yandex-code" tabindex="-1" aria-labelledby="yandex-code-label">${escapeHtml(code)}</p>
+        <button type="button" class="btn btn--quiet btn--icon" id="copy-device-code" aria-label="Скопировать код" title="Скопировать код">${icon('copy')}</button>
+      </div>
+      <p class="yandex-hint">Введите код без дефиса. Откройте <a href="${escapeHtml(url)}" target="_blank" rel="noreferrer">${escapeHtml(url)}</a>.</p>
       <p class="yandex-timer" id="yandex-timer">Код действует <span id="yandex-timer-value">${formatCountdown(yandexAuth.remaining)}</span></p>
       <p class="yandex-state" id="yandex-state" role="status" aria-live="polite"><span class="yandex-pulse" aria-hidden="true"></span><span id="yandex-state-text"></span></p>
       <button class="btn btn--secondary" type="button" id="yandex-cancel">Отменить</button>
@@ -4134,11 +4167,15 @@ function yandexWaitingFields() {
 }
 
 function yandexFailureFields() {
+  const expired = yandexAuth.status === 'expired';
+  const title = expired ? 'Код истёк' : (yandexAuth.message || 'Не удалось войти через Яндекс. Попробуйте ещё раз.');
   const retry = yandexAuth.retryLabel || (yandexAuth.hasCode ? 'Получить новый код' : 'Получить код');
   return `
     <div class="yandex-panel yandex-panel--error" id="yandex-panel">
       <p class="yandex-state yandex-state--error" id="yandex-state" role="status" aria-live="polite">${icon('warning')}<span id="yandex-state-text"></span></p>
+      <p class="note">Можно выбрать другой способ входа.</p>
       <button class="btn btn--primary" type="button" id="yandex-retry">${escapeHtml(retry)}</button>
+      ${yandexAuth.managed ? '' : '<button class="btn btn--link" type="button" id="yandex-setup-reset">Изменить настройки QR</button>'}
     </div>`;
 }
 
@@ -4176,15 +4213,33 @@ function focusYandexRetry() {
 }
 
 function methodFields() {
-  if (wizard.method === 'yandex') return yandexFields();
-  return wizard.method === 'yandex-token' ? tokenFields() : loginFields();
+  return wizard.method === 'yandex' ? yandexFields() : loginFields();
 }
 
 function setupStepBody() {
   return `
-      <h1 class="setup-title" id="setup-title" tabindex="-1">Подключить Яндекс Диск</h1>
+      <h1 class="setup-title" id="setup-title" tabindex="-1">Вход в Cloud Ferry</h1>
+      <p class="setup-lead">Выберите способ входа.</p>
       ${methodSwitch()}
       <div class="setup-fields" id="setup-fields">${methodFields()}</div>`;
+}
+
+
+function paintYandexQR() {
+  const node = document.getElementById('yandex-qr');
+  if (!node) return;
+  const url = safeHttpUrl(yandexAuth.verificationUrl, '');
+  if (!url || !window.CloudFerryQR) {
+    node.hidden = true;
+    return;
+  }
+  try {
+    node.innerHTML = window.CloudFerryQR.svg(url, { size: 188 });
+    node.hidden = false;
+  } catch {
+    // A longer verification URL is still usable as a plain link below.
+    node.hidden = true;
+  }
 }
 </script>
 <script>
@@ -4215,7 +4270,7 @@ function renderJobList(jobs) {
       row.className = 'cell cell--now job-row';
       row.dataset.id = job.id;
       row.innerHTML = `<div class="task-head">${icon('folder')}<h2></h2><button class="btn btn--secondary" type="button"></button></div>
-        <div class="now-body"><div class="progress job-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i></i></div><div class="task-stats"><span></span><span></span></div><div class="job-error"></div><button type="button" class="btn btn--link destination-link" data-action="change-dest" hidden>Папка сохранения</button></div>`;
+        <div class="now-body"><div class="progress job-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i></i></div><div class="task-stats"><span></span><span></span></div><div class="job-error"></div><button type="button" class="btn btn--link destination-link" data-action="change-dest" hidden>Папка сохранения</button><button class="btn btn--link job-files-toggle" type="button" data-action="job-files" aria-expanded="false" hidden></button><div class="job-files" hidden></div></div>`;
       list.append(row);
     }
     const paths = [...jobSourcePaths(job), ...jobSourceFiles(job)];
@@ -4263,7 +4318,16 @@ function renderJobList(jobs) {
     const facts = row.querySelectorAll('.task-stats span');
     facts[0].textContent = jobProgressText(job);
     facts[1].textContent = stateText;
-
+    const filesToggle = row.querySelector('.job-files-toggle');
+    if (filesToggle) {
+      /* Список файлов бесполезен только пока идёт сверка: остальным статусам
+         он доступен, включая активную загрузку. */
+      filesToggle.hidden = job.status === 'verifying';
+      filesToggle.dataset.id = job.id;
+      const expanded = filesToggle.getAttribute('aria-expanded') === 'true' && !filesToggle.hidden;
+      filesToggle.innerHTML = `${icon('chevron', 'job-files-chevron')}${expanded ? 'Скрыть' : 'Подробнее'}`;
+      syncJobFilesRow(job, row);
+    }
   }
   jobs.forEach((job, index) => {
     const row = list.children[index];
@@ -4274,6 +4338,7 @@ function renderJobList(jobs) {
   });
   for (const row of stale.values()) {
     const hadFocus = row.contains(document.activeElement);
+    releaseJobFiles(row.dataset.id);
     row.remove();
     if (hadFocus) {
       const target = list.querySelector('button:not([hidden])') || $('#flow-start');
@@ -4373,6 +4438,7 @@ let validateHintTimer = null;
 let yandexAvailable = null; /* последний ответ GET /api/oauth/yandex/status */
 let yandexAuth = {
   available: null,      /* null — способ ещё проверяем, false — не показывать */
+  managed: false,       /* ключи заданы в окружении сервера */
   status: 'idle',       /* idle | starting | waiting | error | expired | done */
   flowId: '',
   userCode: '',
@@ -4389,6 +4455,7 @@ let yandexAuth = {
   tickTimer: null,
 };
 const jobActionBusy = new Set();
+const jobFilesCache = new Map();
 /* Задачи, которые пользователь продолжил в этой сессии: в очереди карточка
    говорит «Продолжаем…», а не «Начинается». */
 const resumedJobs = new Set();
@@ -4458,6 +4525,7 @@ let flowSourceAll = false;
 let flowShowExisting = true;
 let flowDest = '';
 let flowBusy = false;
+let flowLaunchAbort = null;
 let flowOpener = null;
 /* 'dest' | 'source' — шаг открыт по «Изменить» из проверки и возвращает
    обратно, не пересобирая сценарий с первого шага. */
@@ -4671,7 +4739,7 @@ function formatWhen(value) {
   if (!day || !month) return '';
   return `${day}\u00A0${month}${hour ? `, ${hour}:${minute}` : ''}`;
 }
-const cloudApiPath = (value) => String(value ?? '').trim().replace(/^\/+|\/+$/g, '');
+const cloudApiPath = (value) => String(value ?? '').replace(/^\/+|\/+$/g, '');
 /* Только отображение: API хранит свой формат, интерфейс всегда показывает «/». */
 const displayPath = (value) => String(value ?? '').replace(/\\/g, '/');
 const displayCloudPath = (value) => {
@@ -4871,7 +4939,6 @@ function serverFieldTarget(scope, error) {
   if (byID && scope.contains(byID)) return byID;
   const map = {
     user: 'f-user', login: 'f-user', password: 'f-pass', pass: 'f-pass',
-    token: 'f-token',
   };
   const id = map[field];
   const target = id ? document.getElementById(id) : null;
@@ -5218,15 +5285,12 @@ function showSetup() {
   stopYandexFlow({ cancel: true });
   resetYandexState();
   yandexAuth.available = yandexAvailable;
-  /* Если сервер уже сообщал о доступности Яндекс-входа, выбираем его сразу:
-     иначе способ появится через мгновение после ответа статуса. */
-  const yandexDefault = yandexAuth.available === true;
+  yandexAuth.managed = false;
   wizard = {
-    method: yandexDefault ? 'yandex' : 'webdav',
+    method: 'yandex',
     accountID: '',
     login: '',
     fields: {},
-    customOAuth: false,
     methodTouched: false,
     knownAccounts: state.accounts.map(account => account.id),
   };
@@ -5239,6 +5303,7 @@ function showSetup() {
 
 function renderSetup(options = {}) {
   const focusTitle = options.focusTitle !== false;
+  if (!availableMethods().includes(wizard.method)) wizard.method = 'webdav';
   $('#setup-body').innerHTML = setupStepBody();
   $('#setup-error').textContent = '';
   stopValidateHint();
@@ -5258,6 +5323,7 @@ function renderSetup(options = {}) {
   /* Live-регион способа заполняем после вставки разметки: пустой узел,
      созданный вместе с панелью, не озвучивается, а изменение — да. */
   syncYandexLive();
+  paintYandexQR();
   if (focusTitle) focusSetupTitle();
 }
 
@@ -5271,33 +5337,29 @@ function focusSetupTitle() {
 function setupError(message) { $('#setup-error').textContent = message || ''; }
 
 function saveSetupFields() {
-  const map = { 'f-user': 'user', 'f-pass': 'pass', 'f-token': 'token', 'f-client': 'clientID', 'f-secret': 'clientSecret' };
+  const map = { 'f-user': 'user', 'f-pass': 'pass', 'f-client': 'clientID', 'f-secret': 'clientSecret' };
   for (const [id, key] of Object.entries(map)) {
     const element = document.getElementById(id);
     if (element) wizard.fields[key] = element.value;
   }
 }
 
-/* Пароль и токен не держим в памяти дольше, чем нужно. После успешного
-   создания аккаунта они уже не нужны, а после отмены — тем более. */
+/* Пароль и секрет приложения не держим в памяти дольше, чем нужно. */
 function clearWizardSecrets() {
   delete wizard.fields.pass;
-  delete wizard.fields.token;
   delete wizard.fields.clientSecret;
   const secret = document.getElementById('f-secret');
   if (secret) secret.value = '';
   const pass = document.getElementById('f-pass');
   if (pass) pass.value = '';
-  const token = document.getElementById('f-token');
-  if (token) token.value = '';
 }
 
 function resetWizardFields() {
   wizard.fields = {};
   const pass = document.getElementById('f-pass');
   if (pass) pass.value = '';
-  const token = document.getElementById('f-token');
-  if (token) token.value = '';
+  const secret = document.getElementById('f-secret');
+  if (secret) secret.value = '';
 }
 
 function chooseMethod(method) {
@@ -5344,7 +5406,7 @@ const VALIDATE_HINT_DELAY = 2400;
 const VALIDATE_HINT_TEXT = 'Проверяем доступ к Яндекс Диску…';
 const VALIDATE_FIELD_TARGET = {
   user: '#f-user', login: '#f-user', url: '#f-user',
-  password: '#f-pass', pass: '#f-pass', token: '#f-token',
+  password: '#f-pass', pass: '#f-pass',
 };
 
 function setupStatus(message) {
@@ -5381,15 +5443,11 @@ function setSetupFieldsDisabled(disabled) {
 
 /* Ответ проверки → понятная ошибка у поля. Технические детали (rclone,
    ответы провайдера, HTTP-коды) пользователю не показываем. */
-function validationFailure(error, method) {
+function validationFailure(error) {
   const data = (error && error.data) || {};
   const status = Number(error && error.status) || 0;
   const code = String(data.code || '');
-  const tokenMode = method === 'yandex-token';
   if (code === 'invalid_request') {
-    if (data.field === 'token' || tokenMode) {
-      return { field: 'token', message: 'Токен не подошёл или истёк. Проверьте, что скопировали его целиком.' };
-    }
     if (!data.field) {
       return { message: 'Не удалось проверить данные — обновите страницу и попробуйте ещё раз.' };
     }
@@ -5399,8 +5457,7 @@ function validationFailure(error, method) {
     return { field: 'user', message: 'Проверьте логин: сервер не принял данные.' };
   }
   if (code === 'auth_failed') {
-    if (tokenMode) return { field: 'token', message: 'Токен не подошёл или истёк. Проверьте, что скопировали его целиком.' };
-    return { field: 'password', message: 'Неверный логин или пароль приложения. Проверьте данные из Яндекс ID.' };
+    return { field: 'password', message: 'Неверный логин или пароль приложения. Если пароль создан только что, Яндекс активирует его через 2–3 часа.' };
   }
   if (code === 'webdav_unavailable') {
     return { message: 'WebDAV недоступен — нужен Яндекс 360.' };
@@ -5408,12 +5465,10 @@ function validationFailure(error, method) {
   if (status === 0 || status >= 500 || code === 'upstream_error' || code === 'timeout') {
     return { message: 'Сервер не ответил — попробуйте ещё раз.' };
   }
-  return tokenMode
-    ? { field: 'token', message: 'Токен не подошёл или истёк. Проверьте, что скопировали его целиком.' }
-    : { message: 'Не удалось проверить доступ к Яндекс Диску. Попробуйте ещё раз.' };
+  return { message: 'Не удалось проверить доступ к Яндекс Диску. Попробуйте ещё раз.' };
 }
 
-async function validateAccount(body, method) {
+async function validateAccount(body) {
   try {
     await api('/api/accounts/validate', { method: 'POST', timeout: API_TIMEOUT.external, body: JSON.stringify(body) });
     return { ok: true };
@@ -5422,7 +5477,7 @@ async function validateAccount(body, method) {
        Пока ручки нет (404/405), создаём аккаунт как раньше — экран не ломаем.
        Когда образ с проверкой станет обязательным, эту ветку удалить. */
     if (error && (error.status === 404 || error.status === 405)) return { ok: true, legacy: true };
-    return { ok: false, ...validationFailure(error, method) };
+    return { ok: false, ...validationFailure(error) };
   }
 }
 
@@ -5440,38 +5495,12 @@ async function connectCloud() {
   const scope = $('#setup-body');
   clearFieldErrors(scope);
   setupError('');
-  let body;
-  if (wizard.method === 'webdav') {
-    const user = (wizard.fields.user || '').trim();
-    const password = wizard.fields.pass || '';
-    if (!user) { setFieldError($('#f-user'), 'Укажите логин.'); return; }
-    if (!password) { setFieldError($('#f-pass'), 'Укажите пароль приложения.'); return; }
-    body = { name: 'Яндекс Диск', provider: 'webdav', url: 'https://webdav.yandex.ru', user, password };
-  } else {
-    const token = (wizard.fields.token || '').trim();
-    if (!token) {
-      setFieldError($('#f-token'), 'Вставьте токен.');
-      return;
-    }
-    // Сервер принимает и обычный токен, и полный JSON из rclone.
-    if (token.startsWith('{')) {
-      let parsedToken;
-      try { parsedToken = JSON.parse(token); } catch {
-        setFieldError($('#f-token'), 'Не удалось разобрать JSON. Вставьте токен строкой или целиком JSON.');
-        return;
-      }
-      if (!parsedToken || typeof parsedToken !== 'object' || Array.isArray(parsedToken) || !parsedToken.access_token) {
-        setFieldError($('#f-token'), 'В JSON нет поля access_token.');
-        return;
-      }
-    } else if (token.length < 20 || /\s/.test(token)) {
-      setFieldError($('#f-token'), 'Токен выглядит неполным — скопируйте его целиком, без пробелов.');
-      return;
-    }
-    body = { name: 'Яндекс Диск', provider: 'yandex-token', token };
-  }
-  /* Та же схема для пароля и токена: сначала проверка, потом создание. */
-  const checked = await validateAccount(body, wizard.method);
+  const user = (wizard.fields.user || '').trim();
+  const password = String(wizard.fields.pass || '').trim();
+  if (!user) { setFieldError($('#f-user'), 'Укажите логин.'); return; }
+  if (!password) { setFieldError($('#f-pass'), 'Укажите пароль приложения.'); return; }
+  const body = { name: 'Яндекс Диск', provider: 'webdav', url: 'https://webdav.yandex.ru', user, password };
+  const checked = await validateAccount(body);
   if (!checked.ok) { showConnectError(checked); return; }
   const account = await api('/api/accounts', { method: 'POST', timeout: API_TIMEOUT.external, body: JSON.stringify(body) });
   await finishConnect(account);
@@ -5591,13 +5620,15 @@ function deleteYandexFlow(flowId, keepalive = false) {
   }
 }
 
-/* Проверка на старте мастера: показывать ли способ «Войти через Яндекс». */
+/* Проверка на старте мастера: настроен ли QR-вход. */
 async function refreshYandexAvailability() {
   const seq = ++yandexAuth.statusSeq;
   let available = false;
+  let managed = false;
   try {
     const data = await api('/api/oauth/yandex/status', { timeout: API_TIMEOUT.read });
     available = !!(data && data.available === true);
+    managed = !!(data && data.managed === true);
   } catch {
     /* Старый сервер или нет связи: способ просто не показываем. */
     available = false;
@@ -5605,36 +5636,18 @@ async function refreshYandexAvailability() {
   if (seq !== yandexAuth.statusSeq) return;
   yandexAvailable = available;
   yandexAuth.available = available;
-  if ($('#setup-view').hidden) return;
-  const preferred = available ? 'yandex' : 'webdav';
-  const touched = wizard.methodTouched || hasWizardInput();
-  if (wizard.method === 'yandex' && !available && !wizard.customOAuth && yandexAuth.status === 'idle') {
-    wizard.method = 'webdav';
-    renderSetup({ focusTitle: false });
-    return;
-  }
-  if (!touched && wizard.method !== preferred) {
-    /* Ничего ещё не выбирали: основной способ — Яндекс, он выбран сразу. */
-    wizard.method = preferred;
-    saveSetupFields();
-    renderSetup({ focusTitle: false });
-    const option = document.getElementById(`method-${preferred}`);
-    if (option) option.focus({ preventScroll: true });
-    return;
-  }
-  if (touched) {
-    /* Пользователь уже выбрал способ: сегмент добавляем или убираем, но
-       выбор не меняем. Ввод и фокус сохраняем. */
-    saveSetupFields();
-    const focus = captureSetupFocus();
-    renderSetup({ focusTitle: false });
-    restoreSetupFocus(focus);
-  }
+  yandexAuth.managed = managed;
+  if ($('#setup-view').hidden || wizard.method !== 'yandex') return;
+  saveSetupFields();
+  const focus = captureSetupFocus();
+  renderSetup({ focusTitle: false });
+  restoreSetupFocus(focus);
+  if (available && yandexAuth.status === 'idle') startYandexDevice();
 }
 
 function hasWizardInput() {
   const fields = wizard.fields || {};
-  return Boolean(String(fields.user || '').trim() || fields.pass || fields.token);
+  return Boolean(String(fields.user || '').trim() || fields.pass || fields.clientID || fields.clientSecret);
 }
 
 function captureSetupFocus() {
@@ -5656,21 +5669,62 @@ function restoreSetupFocus(snapshot) {
 function yandexStartFailureMessage(error) {
   const status = Number(error && error.status) || 0;
   if (status === 429) return 'Слишком много попыток, подождите минуту.';
-  if (status === 400) return 'На сервере не настроены ключи приложения. Выберите пароль приложения или токен.';
+  if (status === 400) return 'Проверьте настройки QR-входа и попробуйте ещё раз.';
   if (status === 502) return 'Яндекс не выдал код. Подождите минуту и попробуйте ещё раз.';
   return friendlyError(error) || 'Не удалось получить код. Попробуйте ещё раз.';
+}
+
+async function resetYandexSetup() {
+  if (yandexAuth.managed) return;
+  setupStatus('Удаляем настройки…');
+  try {
+    await api('/api/oauth/yandex/setup', { method: 'DELETE', timeout: API_TIMEOUT.mutate });
+    yandexAuth.available = false;
+    yandexAuth.managed = false;
+    yandexAuth.status = 'idle';
+    setupStatus('');
+    renderSetup({ focusTitle: false });
+  } catch (error) {
+    setupStatus('');
+    setupError(friendlyError(error) || 'Не удалось изменить настройки QR-входа.');
+  }
+}
+
+async function saveYandexSetup() {
+  const clientID = String(wizard.fields.clientID || '').trim();
+  const clientSecret = String(wizard.fields.clientSecret || '').trim();
+  if (!clientID) { setFieldError($('#f-client'), 'Вставьте ClientID.'); return; }
+  if (!clientSecret) { setFieldError($('#f-secret'), 'Вставьте Client secret.'); return; }
+  const button = $('#yandex-setup-save');
+  if (button) setBusy(button, true);
+  setupStatus('Сохраняем настройки…');
+  try {
+    await api('/api/oauth/yandex/setup', {
+      method: 'POST',
+      timeout: API_TIMEOUT.external,
+      body: JSON.stringify({ clientId: clientID, clientSecret }),
+    });
+    yandexAuth.available = true;
+    yandexAuth.managed = false;
+    yandexAuth.status = 'idle';
+    delete wizard.fields.clientSecret;
+    setupStatus('');
+    renderSetup({ focusTitle: false });
+    startYandexDevice();
+  } catch (error) {
+    setupStatus('');
+    const field = error && error.data && error.data.field;
+    if (field === 'clientId') setFieldError($('#f-client'), friendlyError(error));
+    else if (field === 'clientSecret') setFieldError($('#f-secret'), friendlyError(error));
+    else setupError(friendlyError(error) || 'Не удалось сохранить настройки QR-входа.');
+  } finally {
+    if (button && button.isConnected) setBusy(button, false);
+  }
 }
 
 async function startYandexDevice() {
   if (setupBusy || yandexAuth.status === 'starting' || yandexAuth.status === 'waiting') return;
   saveSetupFields();
-  const credentials = {};
-  if (!yandexAuth.available) {
-    credentials.clientId = String(wizard.fields.clientID || '').trim();
-    credentials.clientSecret = String(wizard.fields.clientSecret || '').trim();
-    if (!credentials.clientId) { setFieldError($('#f-client'), 'Введите ID приложения.'); return; }
-    if (!credentials.clientSecret) { setFieldError($('#f-secret'), 'Введите секрет приложения.'); return; }
-  }
   const attempt = ++yandexAuth.pollSeq;
   const trigger = document.getElementById('yandex-start') || document.getElementById('yandex-retry');
   yandexAuth.status = 'starting';
@@ -5684,7 +5738,7 @@ async function startYandexDevice() {
     data = await api('/api/oauth/yandex/device/start', {
       method: 'POST',
       timeout: API_TIMEOUT.external,
-      body: JSON.stringify({ name: YANDEX_ACCOUNT_NAME, ...credentials }),
+      body: JSON.stringify({ name: YANDEX_ACCOUNT_NAME }),
     });
   } catch (error) {
     failure = error;
@@ -5889,11 +5943,9 @@ function currentTheme() {
 }
 
 function syncThemeControls() {
-  const dark = currentTheme() === 'dark';
-  for (const button of $$('.js-theme-toggle')) {
-    button.setAttribute('aria-pressed', dark ? 'true' : 'false');
-    button.setAttribute('aria-label', 'Тёмная тема');
-    button.title = 'Тёмная тема';
+  const theme = currentTheme();
+  for (const button of $$('.js-theme-set')) {
+    button.setAttribute('aria-pressed', button.dataset.themeValue === theme ? 'true' : 'false');
   }
 }
 
@@ -5909,9 +5961,10 @@ function applyTheme(theme, persist) {
   syncThemeControls();
 }
 
-for (const button of $$('.js-theme-toggle')) {
+for (const button of $$('.js-theme-set')) {
   button.addEventListener('click', () => {
-    applyTheme(currentTheme() === 'dark' ? 'light' : 'dark', true);
+    applyTheme(button.dataset.themeValue, true);
+    announce(button.dataset.themeValue === 'dark' ? 'Тёмная тема' : 'Светлая тема');
   });
 }
 syncThemeControls();
@@ -6354,9 +6407,10 @@ function renderAccountCell() {
   if (accountNeedsReauth(account)) cloudUsage = null;
   login.textContent = accountLabel(account);
   const picker = $('#drive-picker');
+  const pickerWrap = $('#drive-picker-wrap');
   const multiple = state.accounts.length > 1;
   login.hidden = multiple;
-  picker.hidden = !multiple;
+  pickerWrap.hidden = !multiple;
   if (multiple) updateDriveOptions(picker, account.id);
   $('#drive-provider').hidden = !multiple && login.textContent === 'Яндекс Диск';
 }
@@ -6648,7 +6702,14 @@ function homeMarkup() {
   return `
     <section class="drive-row" aria-labelledby="account-cell-login">
       <span class="drive-symbol">${icon('cloud')}</span>
-      <div class="drive-name"><h2 id="account-cell-login"></h2><select id="drive-picker" aria-label="Активный диск" hidden></select><small id="drive-provider">Яндекс Диск</small></div>
+      <div class="drive-name">
+        <h2 id="account-cell-login"></h2>
+        <div class="drive-picker-wrap" id="drive-picker-wrap" hidden>
+          <select id="drive-picker" aria-label="Активный диск. Нажмите, чтобы переключить"></select>
+          ${icon('chevron', 'drive-picker-caret')}
+        </div>
+        <small id="drive-provider">Яндекс Диск</small>
+      </div>
       <button class="btn btn--primary" id="flow-start" type="button" data-action="start-flow">${icon('transfer')}Скачать</button>
       <details class="drive-menu"><summary aria-label="Действия с диском" title="Действия с диском">•••</summary>
         <div class="drive-pop"><button type="button" data-action="exit">Выйти из аккаунта</button></div>
@@ -6671,6 +6732,9 @@ function emptyMarkup() {
 function render() {
   const app = $('#app-view');
   if (!app || app.hidden) return;
+  /* История задач вытесняется на сервере: кэш панели исчезнувшей задачи
+     больше некому показать, а её таймер должен остановиться. */
+  pruneJobFilesCache(state.jobs);
   renderHeader();
   const account = currentAccount();
   if ($('#folder-dialog').open && folder.accountID !== account?.id && !flowBusy) {
@@ -7090,7 +7154,9 @@ function showFlowStep(context) {
       flowPreflight = { key, status: 'idle', data: null, error: null, seq: 0, controller: null, startedAt: 0 };
     }
     renderFlow();
-    ensurePreflight();
+    /* Кэш ready-ответа не должен скрывать, что папка уже изменилась: новый
+       вход на шаг проверки всегда перепроверяет назначение. */
+    ensurePreflight({ recheck: true });
     flowAnnounce('Перед скачиванием');
   } else {
     renderFlow();
@@ -8052,7 +8118,9 @@ function normalizeCloudFiles(data) {
   const files = [];
   for (const raw of Array.isArray(data && data.files) ? data.files : []) {
     if (!raw) continue;
-    const name = String(raw.name || '').trim();
+    /* Имя не обрезаем: хвостовой пробел — часть пути на Диске, иначе
+       выберется и скачается другой файл. Отбрасываем только пустое имя. */
+    const name = raw.name == null ? '' : String(raw.name);
     if (!name) continue;
     files.push({ name, size: raw.size, modified: raw.modified || '' });
   }
@@ -8387,6 +8455,7 @@ function flowToReview() {
   }
   syncSelectionFromFolder();
   folder.alert = '';
+  clearReviewError();
   flowEditing = '';
 
   showFlowStep('flow-review');
@@ -8427,7 +8496,7 @@ function cancelPreflight() {
 /* Автоматическая оценка при входе на шаг 3. Повторный вызов того же ключа не
    создаёт второй запрос; поздние ответы отбрасываются по seq/ключу. Смена
    выбора отменяет ожидание старого ответа и запускает новый расчёт. */
-function ensurePreflight({ retry = false } = {}) {
+function ensurePreflight({ retry = false, recheck = false } = {}) {
   if (folder.context !== 'flow-review') return;
   const account = currentAccount();
   if (!account) return;
@@ -8437,7 +8506,8 @@ function ensurePreflight({ retry = false } = {}) {
     flowPreflight = { key, status: 'idle', data: null, error: null, seq: 0, controller: null, startedAt: 0 };
   }
   if (flowPreflight.status === 'loading') return;
-  if (!retry && flowPreflight.status === 'ready') return;
+  if (!retry && !recheck && flowPreflight.status === 'ready') return;
+  clearReviewError();
   if (flowPreflight.controller) cancelPreflight();
   const seq = flowPreflight.seq + 1;
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
@@ -8489,6 +8559,7 @@ function ensurePreflight({ retry = false } = {}) {
       controller: null,
       startedAt,
     };
+    if (!failure) clearReviewError();
     if (folder.context === 'flow-review' && !folder.finished) {
       renderReview();
       renderFlowFooter();
@@ -8526,7 +8597,7 @@ function estimateView() {
   const files = Math.max(0, Number(data.files) || 0);
   const bytes = Math.max(0, Number(data.bytes) || 0);
   const free = Math.max(0, Number(data.free) || 0);
-  return { kind: data.fits === false ? 'nofit' : 'ready', files, bytes, free, partialEstimate: !!data.partialEstimate };
+  return { kind: data.fits === false ? 'nofit' : 'ready', files, bytes, free, partialEstimate: !!data.partialEstimate, destNonEmpty: !!data.destNonEmpty };
 }
 
 function estimateShortage(view) {
@@ -8593,6 +8664,24 @@ function destinationInUse(path) {
   });
 }
 
+/* Ошибка проверки не блокирует запуск: безопаснее предупредить, что папку
+   могло не получиться проверить, чем скрыть это. */
+function reviewFolderNotice(view) {
+  if (view.kind === 'error') {
+    return `<div class="review-notice" role="status">
+      <strong>Не удалось проверить папку сохранения.</strong>
+      Возможно, в ней уже есть файлы. Существующие файлы не будут перезаписаны — скачивание можно запустить.
+    </div>`;
+  }
+  if (view.destNonEmpty) {
+    return `<div class="review-notice" role="status">
+      <strong>Папка уже содержит файлы.</strong>
+      Существующие файлы не будут перезаписаны. Для чистой копии выберите другую папку или перенесите старые файлы.
+    </div>`;
+  }
+  return '';
+}
+
 function renderReview() {
   const body = $('#review-body');
   if (!body || folder.context !== 'flow-review') return;
@@ -8627,7 +8716,8 @@ function renderReview() {
         <dt>Объём выбора</dt>
         <dd class="review-estimate">${estimateValueMarkup()}</dd>
       </div>
-    </dl>`;
+    </dl>
+    ${reviewFolderNotice(view)}`;
   let target = focusSelector ? body.querySelector(focusSelector) : null;
   if (!target && focusSelector === '#review-retry') target = body.querySelector('#review-estimate');
   if (target && !target.disabled) target.focus({ preventScroll: true });
@@ -8685,6 +8775,12 @@ async function startTransfer() {
   /* Тот же выбор — тот же ключ: повтор после потери ответа не создаст вторую
      задачу. Смена выбора или успешный старт дают новый ключ. */
   const token = launchToken(flowPreflightKey());
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  /* Поколение запуска: закрытие окна или новый вход создают другую сессию
+     диалога. Ответ старого запроса не должен закрывать новый диалог. */
+  const session = folder;
+  const launchStale = () => folder !== session || !dialog || !dialog.open;
+  flowLaunchAbort = controller;
   flowBusy = true;
   folder.status = 'Запускаем…';
   renderFlowFooter();
@@ -8694,17 +8790,21 @@ async function startTransfer() {
     primary.setAttribute('aria-label', 'Запускаем скачивание');
   }
   if (back) back.setAttribute('aria-disabled', 'true');
-  if (dialog) {
-    dialog.setAttribute('aria-busy', 'true');
-    setDialogCancelBlocked(dialog, true);
-  }
+  if (dialog) dialog.setAttribute('aria-busy', 'true');
   let result = null;
   let failure = null;
   try {
-    result = await createJob(account, selection, destPath, token);
+    result = await createJob(account, selection, destPath, token, controller ? controller.signal : undefined);
   } catch (error) {
     failure = error;
   }
+  /* Закрытие окна отменяет ожидание запуска. Сервер мог уже принять задачу:
+     она появится в списке после следующего обновления. */
+  if (failure && failure.kind === 'aborted') {
+    if (!launchStale()) releaseStart();
+    return;
+  }
+  if (launchStale()) return;
   if (!failure) {
     finishTransfer(dialog, sourcePaths, sourceFiles, destPath, facts, replayedAnswer(result));
     return;
@@ -8727,10 +8827,16 @@ async function startTransfer() {
   flowAnnounce('Проверяем, началось ли скачивание');
   for (let attempt = 0; attempt < START_RETRY_ATTEMPTS; attempt += 1) {
     await new Promise((resolve) => setTimeout(resolve, START_RETRY_DELAY * (attempt + 1)));
+    if (launchStale()) return;
     try {
-      result = await createJob(account, selection, destPath, token);
+      result = await createJob(account, selection, destPath, token, controller ? controller.signal : undefined);
     } catch (error) {
       failure = error;
+      if (failure && failure.kind === 'aborted') {
+        if (!launchStale()) releaseStart();
+        return;
+      }
+      if (launchStale()) return;
       if (idempotencyConflict(error)) {
         resetLaunchToken();
         releaseStart();
@@ -8744,9 +8850,11 @@ async function startTransfer() {
       }
       continue;
     }
+    if (launchStale()) return;
     finishTransfer(dialog, sourcePaths, sourceFiles, destPath, facts, replayedAnswer(result));
     return;
   }
+  if (launchStale()) return;
   releaseStart();
   reviewError('Не удалось подтвердить запуск. Проверьте «Сейчас»: возможно, задача уже началась.');
 }
@@ -8784,9 +8892,10 @@ function resetLaunchToken() {
 }
 
 /* POST /api/jobs с ключом. meta отличает 201 (создано) от 200 (повтор). */
-async function createJob(account, selection, destPath, token) {
+async function createJob(account, selection, destPath, token, signal) {
   return api('/api/jobs', {
     method: 'POST',
+    signal,
     timeout: API_TIMEOUT.mutate,
     meta: true,
     body: JSON.stringify({
@@ -8824,6 +8933,7 @@ function releaseStart() {
   const back = $('#folder-back');
   const dialog = $('#folder-dialog');
   flowBusy = false;
+  flowLaunchAbort = null;
   folder.status = '';
   if (primary) {
     setBusy(primary, false);
@@ -8855,10 +8965,17 @@ function finishTransfer(dialog, sourcePaths, sourceFiles, destPath, facts, repla
 
 /* --- закрытие ------------------------------------------------------------- */
 
+function abortFlowLaunch() {
+  if (flowLaunchAbort) {
+    try { flowLaunchAbort.abort(); } catch { /* уже завершён */ }
+    flowLaunchAbort = null;
+  }
+}
+
 function requestCloseFlow() {
   const dialog = $('#folder-dialog');
   if (!dialog || !dialog.open) return;
-  if (flowBusy) return;
+  abortFlowLaunch();
   /* Закрытие X/Esc не очищает черновик: выбор шага 2 сохраняем в модуле. */
   if (folder.context === 'flow-source') {
     const tree = $('#flow-source-tree');
@@ -8871,6 +8988,9 @@ function requestCloseFlow() {
 function forceCloseFolderDialog() {
   const dialog = $('#folder-dialog');
   if (!dialog) return;
+  /* Смена hash и смена аккаунта закрывают окно так же, как X: ожидание
+     запуска больше никому не нужно. */
+  abortFlowLaunch();
   if (dialog.open) dialog.close();
   finishFolderDialog();
 }
@@ -8881,6 +9001,24 @@ function finishFolderDialog() {
   resumeAfterDialog();
   if (!folder || folder.finished) return;
   folder.finished = true;
+  flowBusy = false;
+  flowLaunchAbort = null;
+  const primary = $('#folder-choose');
+  if (primary) {
+    setBusy(primary, false);
+    primary.removeAttribute('aria-label');
+  }
+  /* Окно могли закрыть посреди запуска: снимаем busy-следы, иначе «Назад»
+     остаётся aria-disabled с pointer-events:none в следующей сессии. */
+  const back = $('#folder-back');
+  if (back) {
+    back.removeAttribute('aria-disabled');
+    back.disabled = false;
+  }
+  if (dialog) {
+    dialog.removeAttribute('aria-busy');
+    setDialogCancelBlocked(dialog, false);
+  }
   cancelPreflight();
   const opener = folder.opener;
   cancelCloudFiles();
@@ -8937,6 +9075,468 @@ function flowBackAction() {
   }
 }
 
+/* --- список файлов задания ------------------------------------------------ */
+
+const JOB_FILES_PAGE = 100;
+const JOB_FILES_REFRESH_MS = 5000;
+const JOB_FILE_STATES = new Set(['done', 'active', 'pending']);
+const JOB_FILE_STATE_META = {
+  done: { mark: icon('check'), label: 'Загружен' },
+  active: { mark: '<span class="job-file-spinner"></span>', label: 'Загружается' },
+  pending: { mark: '<span class="job-file-dot"></span>', label: 'Ожидает' },
+};
+
+/* Состояние списка живёт в кэше по id: перерисовка карточки не теряет
+   загруженные страницы, прокрутку и открытую панель. */
+function jobFilesEntry(id) {
+  let entry = jobFilesCache.get(id);
+  if (!entry) {
+    entry = {
+      status: 'idle', /* idle | loading | ready | error */
+      error: '',
+      moreError: '',
+      files: [],
+      byPath: new Map(),
+      pages: [],
+      nextOffset: 0,
+      total: null,
+      hasMore: false,
+      truncated: false,
+      partial: false,
+      open: false,
+      loadingMore: false,
+      refreshInFlight: false,
+      refreshedDone: false,
+      seq: 0,
+      timer: null,
+    };
+    jobFilesCache.set(id, entry);
+  }
+  return entry;
+}
+
+function jobFilesLive(job) {
+  return !!job && (job.status === 'queued' || job.status === 'running');
+}
+
+/* Финальный refresh нужен любому терминальному статусу: последний опрос мог
+   застать файл в active, а задача уже не изменится. */
+function jobFilesTerminal(job) {
+  return !!job && (job.status === 'done' || PAUSED_STATUSES.includes(job.status));
+}
+
+function jobFilesJob(id) {
+  return state.jobs.find((job) => job.id === id) || null;
+}
+
+function jobFilesPanel(id) {
+  const row = document.querySelector(`#job-list .job-row[data-id="${cssEscape(id)}"]`);
+  return row ? row.querySelector('.job-files') : null;
+}
+
+function fetchJobFilesPage(id, offset, limit) {
+  const query = `offset=${encodeURIComponent(offset)}&limit=${encodeURIComponent(limit)}`;
+  return api(`/api/jobs/${encodeURIComponent(id)}/files?${query}`, { timeout: API_TIMEOUT.folders });
+}
+
+function normalizeJobFile(file) {
+  const filePath = String((file && file.path) || '');
+  if (!filePath) return null;
+  return {
+    path: filePath,
+    size: Math.max(0, Number(file && file.size) || 0),
+    state: file && JOB_FILE_STATES.has(file.state) ? file.state : 'done',
+  };
+}
+
+function jobFilesPageMeta(data, offset, files) {
+  const source = data || {};
+  const totalValue = source.total !== undefined && source.total !== null ? Number(source.total) : NaN;
+  const countValue = source.count !== undefined && source.count !== null ? Number(source.count) : NaN;
+  const total = Number.isFinite(totalValue) ? totalValue : Number.isFinite(countValue) ? countValue : files.length;
+  const pageOffset = Number.isFinite(Number(source.offset)) ? Number(source.offset) : offset;
+  const hasMore = source.hasMore !== undefined && source.hasMore !== null
+    ? !!source.hasMore
+    : !source.truncated && pageOffset + files.length < total;
+  return { total, offset: pageOffset, hasMore, truncated: !!source.truncated, partial: !!source.partial };
+}
+
+function mergeJobFilesPage(entry, data, offset, updateCursor) {
+  const source = Array.isArray(data && data.files) ? data.files : [];
+  const files = source.map(normalizeJobFile).filter(Boolean);
+  for (const file of files) {
+    const known = entry.byPath.get(file.path);
+    if (known) {
+      known.size = file.size;
+      known.state = file.state;
+    } else {
+      entry.byPath.set(file.path, file);
+      entry.files.push(file);
+    }
+  }
+  const meta = jobFilesPageMeta(data, offset, files);
+  if (updateCursor) {
+    entry.total = meta.total;
+    entry.hasMore = meta.hasMore;
+    entry.truncated = meta.truncated;
+    entry.partial = meta.partial;
+    entry.nextOffset = meta.offset + files.length;
+    if (!entry.pages.includes(meta.offset)) {
+      entry.pages.push(meta.offset);
+      entry.pages.sort((a, b) => a - b);
+    }
+  }
+  return meta;
+}
+
+/* Refresh перечитывает ровно загруженные страницы и собирает список заново:
+   файл, исчезнувший из источника, не должен остаться в панели, а total не
+   может быть меньше показанного. Порядок страниц и файлов внутри страницы
+   остаётся серверным, поэтому сортировка и offset-пагинация те же. */
+function replaceJobFilesPages(entry, pages, results) {
+  const files = [];
+  const byPath = new Map();
+  let lastMeta = null;
+  let lastPageSize = 0;
+  results.forEach((data, index) => {
+    const pageFiles = (Array.isArray(data && data.files) ? data.files : [])
+      .map(normalizeJobFile)
+      .filter(Boolean);
+    for (const file of pageFiles) {
+      const known = byPath.get(file.path);
+      if (known) {
+        known.size = file.size;
+        known.state = file.state;
+      } else {
+        byPath.set(file.path, file);
+        files.push(file);
+      }
+    }
+    lastMeta = jobFilesPageMeta(data, pages[index], pageFiles);
+    lastPageSize = pageFiles.length;
+  });
+  entry.files = files;
+  entry.byPath = byPath;
+  if (lastMeta) {
+    entry.total = Math.max(lastMeta.total, files.length);
+    entry.hasMore = lastMeta.hasMore;
+    entry.truncated = lastMeta.truncated;
+    entry.partial = lastMeta.partial;
+    entry.nextOffset = lastMeta.offset + lastPageSize;
+  }
+}
+
+function renderJobFiles(panel, id) {
+  if (!panel || !panel.isConnected) return;
+  const entry = jobFilesCache.get(id);
+  if (!entry) {
+    panel.innerHTML = '';
+    return;
+  }
+  if (entry.status === 'loading') {
+    panel.innerHTML = '<p class="job-files-status" role="status">Читаем список файлов…</p>';
+    return;
+  }
+  if (entry.status === 'error') {
+    panel.innerHTML = `<p class="job-files-status job-files-status--error" role="status">${escapeHtml(entry.error || 'Не удалось прочитать список файлов.')}</p>
+      <button class="btn btn--link" type="button" data-action="job-files-retry" data-id="${escapeHtml(id)}">Повторить</button>`;
+    return;
+  }
+  const job = jobFilesJob(id);
+  const partialNotice = 'Не удалось прочитать часть папок — список может быть неполным.';
+  if (!entry.files.length) {
+    const message = entry.partial
+      ? partialNotice
+      : jobFilesLive(job)
+        ? 'Файлы ещё не появились. Список обновится автоматически.'
+        : job && job.status === 'done'
+          ? 'В папке загрузки файлов не найдено.'
+          : 'Файлы ещё не появились.';
+    panel.innerHTML = `<p class="job-files-status${entry.partial ? ' job-files-status--warning' : ''}" role="status">${message}</p>`;
+    return;
+  }
+  /* Перерисовка после опроса не должна сбрасывать прокрутку и фокус. */
+  const focused = panel.contains(document.activeElement) ? document.activeElement : null;
+  const focusAction = focused && focused.dataset ? focused.dataset.action : '';
+  const scrollTop = panel.scrollTop;
+  const items = entry.files.map((file) => {
+    const meta = JOB_FILE_STATE_META[file.state] || JOB_FILE_STATE_META.done;
+    const activeText = file.state === 'active' ? '<span class="job-file-state-text">Загружается</span>' : '';
+    /* Видимый текст «Загружается» уже озвучивается, для остальных
+       состояний подпись добавляет скрытый текст. */
+    const stateLabel = file.state === 'active' ? '' : `<span class="sr-only">${meta.label}</span>`;
+    return `<li class="job-file" data-state="${file.state}" data-path="${escapeHtml(file.path)}">
+      <span class="job-file-state" aria-hidden="true">${meta.mark}</span>
+      <span class="job-file-path" title="${escapeHtml(displayPath(file.path))}">${escapeHtml(displayPath(file.path))}</span>
+      <span class="job-file-size">${humanBytes(file.size)}</span>
+      ${activeText}
+      ${stateLabel}
+    </li>`;
+  }).join('');
+  const total = Math.max(entry.files.length, Number.isFinite(entry.total) ? entry.total : 0);
+  const summary = entry.hasMore || entry.files.length < total
+    ? `Файлов: ${total} · показано ${entry.files.length}`
+    : `Файлов: ${total}`;
+  const moreLabel = entry.loadingMore ? 'Загружаем…' : entry.moreError ? 'Повторить' : 'Загрузить дальше';
+  const moreState = entry.loadingMore ? ' aria-busy="true" aria-disabled="true"' : '';
+  const more = entry.hasMore
+    ? `<button class="btn btn--link job-files-more" type="button" data-action="job-files-more" data-id="${escapeHtml(id)}"${moreState}>${moreLabel}</button>`
+    : '';
+  const moreError = entry.moreError && entry.hasMore
+    ? `<p class="job-files-status job-files-status--error" role="status">${escapeHtml(entry.moreError)}</p>`
+    : '';
+  const partial = entry.partial
+    ? `<p class="job-files-status job-files-status--warning" role="status">${partialNotice}</p>`
+    : '';
+  const truncated = !entry.partial && entry.truncated
+    ? '<p class="job-files-more">В папке слишком много файлов — показаны не все.</p>'
+    : '';
+  panel.innerHTML = `<p class="job-files-summary">${summary}</p><ul class="job-files-list">${items}</ul>${moreError}${more}${partial}${truncated}`;
+  panel.scrollTop = scrollTop;
+  if (focusAction) {
+    const target = panel.querySelector(`[data-action="${cssEscape(focusAction)}"]`);
+    if (target) target.focus({ preventScroll: true });
+  }
+}
+
+function startJobFilesTimer(id) {
+  const entry = jobFilesCache.get(id);
+  if (!entry || entry.timer || !entry.open || entry.status !== 'ready') return;
+  entry.timer = setInterval(() => { jobFilesTick(id); }, JOB_FILES_REFRESH_MS);
+}
+
+function stopJobFilesTimer(id) {
+  const entry = jobFilesCache.get(id);
+  if (!entry || !entry.timer) return;
+  clearInterval(entry.timer);
+  entry.timer = null;
+}
+
+function releaseJobFiles(id) {
+  const entry = jobFilesCache.get(id);
+  if (!entry) return;
+  entry.open = false;
+  stopJobFilesTimer(id);
+}
+
+function forgetJobFiles(id) {
+  stopJobFilesTimer(id);
+  jobFilesCache.delete(id);
+}
+
+/* Сервер вытесняет старые задачи из истории. Кэш панели такой задачи уже
+   никто не откроет, поэтому удаляем его вместе с таймером. */
+function pruneJobFilesCache(jobs) {
+  if (!jobFilesCache.size) return;
+  const present = new Set((jobs || []).map(job => job.id));
+  for (const id of Array.from(jobFilesCache.keys())) {
+    if (!present.has(id)) forgetJobFiles(id);
+  }
+}
+
+async function jobFilesTick(id) {
+  const entry = jobFilesCache.get(id);
+  if (!entry || !entry.open) {
+    stopJobFilesTimer(id);
+    return;
+  }
+  /* Скрытая вкладка не опрашивает сервер: таймер не останавливаем, чтобы
+     после возврата продолжился обычный интервал. */
+  if (document.hidden) return;
+  const job = jobFilesJob(id);
+  if (!jobFilesLive(job)) {
+    stopJobFilesTimer(id);
+    if (jobFilesTerminal(job)) await finalRefreshJobFiles(id, entry);
+    return;
+  }
+  entry.refreshedDone = false;
+  await refreshLoadedJobFiles(id);
+}
+
+async function refreshLoadedJobFiles(id) {
+  const entry = jobFilesCache.get(id);
+  if (!entry || entry.refreshInFlight || !entry.open || entry.status !== 'ready' || !entry.pages.length) return false;
+  entry.refreshInFlight = true;
+  const seq = entry.seq;
+  const pages = entry.pages.slice();
+  const pageCount = entry.pages.length;
+  try {
+    const results = await Promise.all(pages.map((offset) => fetchJobFilesPage(id, offset, JOB_FILES_PAGE)));
+    if (seq !== entry.seq || !entry.open) return false;
+    if (entry.pages.length === pageCount) {
+      replaceJobFilesPages(entry, pages, results);
+    } else {
+      /* Пока шёл опрос, догрузили следующую страницу: её данных нет в снимке,
+         поэтому в этом тике сливаем страницы и не трогаем курсор. Следующий
+         тик пересоберёт список целиком, когда набор страниц стабилизируется. */
+      results.forEach((data, index) => {
+        mergeJobFilesPage(entry, data, pages[index], false);
+      });
+    }
+    const panel = jobFilesPanel(id);
+    if (panel) renderJobFiles(panel, id);
+    return true;
+  } catch {
+    /* Тихо: следующий тик или рендер повторит, уже показанный список не стираем. */
+    return false;
+  } finally {
+    entry.refreshInFlight = false;
+  }
+}
+
+/* Один финальный refresh на терминальный статус. Флаг снимаем только после
+   успеха: иначе один сетевой сбой навсегда оставил бы active-спиннер. */
+async function finalRefreshJobFiles(id, entry) {
+  const current = entry || jobFilesCache.get(id);
+  if (!current || current.refreshedDone || !current.open || current.status !== 'ready') return;
+  if (!jobFilesTerminal(jobFilesJob(id))) return;
+  current.refreshedDone = true;
+  const refreshed = await refreshLoadedJobFiles(id);
+  if (!refreshed && jobFilesCache.get(id) === current) current.refreshedDone = false;
+}
+
+/* Вызывается из renderJobList: сверяет открытую панель с текущим статусом. */
+function syncJobFilesRow(job, row) {
+  const toggle = row.querySelector('.job-files-toggle');
+  const panel = row.querySelector('.job-files');
+  if (!toggle || !panel) return;
+  const entry = jobFilesCache.get(job.id);
+  if (job.status === 'verifying') {
+    if (toggle.getAttribute('aria-expanded') === 'true') {
+      toggle.setAttribute('aria-expanded', 'false');
+      toggle.innerHTML = `${icon('chevron', 'job-files-chevron')}Подробнее`;
+    }
+    panel.hidden = true;
+    if (entry) entry.open = false;
+    stopJobFilesTimer(job.id);
+    return;
+  }
+  const expanded = toggle.getAttribute('aria-expanded') === 'true';
+  if (!expanded) {
+    panel.hidden = true;
+    if (entry) entry.open = false;
+    stopJobFilesTimer(job.id);
+    return;
+  }
+  panel.hidden = false;
+  if (entry) entry.open = true;
+  if (jobFilesLive(job)) {
+    if (entry) entry.refreshedDone = false;
+    if (entry && entry.status === 'ready') startJobFilesTimer(job.id);
+    return;
+  }
+  stopJobFilesTimer(job.id);
+  /* Последний ответ опроса мог застать задачу ещё активной — обновляем
+     загруженные страницы один раз после любого терминального статуса. */
+  if (entry && entry.status === 'ready' && !entry.refreshedDone) {
+    finalRefreshJobFiles(job.id, entry);
+  }
+}
+
+function toggleJobFiles(id, trigger) {
+  const row = trigger.closest('.job-row');
+  const panel = row ? row.querySelector('.job-files') : null;
+  if (!panel) return;
+  const open = trigger.getAttribute('aria-expanded') === 'true';
+  if (open) {
+    trigger.setAttribute('aria-expanded', 'false');
+    trigger.innerHTML = `${icon('chevron', 'job-files-chevron')}Подробнее`;
+    panel.hidden = true;
+    releaseJobFiles(id);
+    return;
+  }
+  trigger.setAttribute('aria-expanded', 'true');
+  trigger.innerHTML = `${icon('chevron', 'job-files-chevron')}Скрыть`;
+  panel.hidden = false;
+  const entry = jobFilesEntry(id);
+  entry.open = true;
+  const job = jobFilesJob(id);
+  if (entry.status === 'ready') {
+    renderJobFiles(panel, id);
+    if (jobFilesLive(job)) {
+      entry.refreshedDone = false;
+      startJobFilesTimer(id);
+      refreshLoadedJobFiles(id);
+    } else {
+      stopJobFilesTimer(id);
+      /* Файлы завершённой, неудачной или приостановленной задачи больше не
+         меняются, но статусы могли остаться «Загружается» с последнего
+         опроса активной задачи. */
+      if (jobFilesTerminal(job) && !entry.refreshedDone) finalRefreshJobFiles(id, entry);
+    }
+    return;
+  }
+  if (entry.status === 'loading') {
+    renderJobFiles(panel, id);
+    return;
+  }
+  if (entry.status === 'error') {
+    renderJobFiles(panel, id);
+    return;
+  }
+  loadJobFiles(id, panel);
+}
+
+async function loadJobFiles(id, panel) {
+  const entry = jobFilesEntry(id);
+  entry.seq += 1;
+  const seq = entry.seq;
+  entry.status = 'loading';
+  entry.error = '';
+  entry.moreError = '';
+  entry.files = [];
+  entry.byPath = new Map();
+  entry.pages = [];
+  entry.nextOffset = 0;
+  entry.total = null;
+  entry.hasMore = false;
+  entry.truncated = false;
+  entry.partial = false;
+  entry.loadingMore = false;
+  entry.refreshedDone = false;
+  stopJobFilesTimer(id);
+  renderJobFiles(panel, id);
+  try {
+    const data = await fetchJobFilesPage(id, 0, JOB_FILES_PAGE);
+    if (seq !== entry.seq) return;
+    mergeJobFilesPage(entry, data, 0, true);
+    entry.status = 'ready';
+  } catch (error) {
+    if (seq !== entry.seq) return;
+    entry.status = 'error';
+    entry.error = friendlyError(error);
+  }
+  if (!entry.open) return;
+  const target = jobFilesPanel(id) || panel;
+  renderJobFiles(target, id);
+  if (entry.status === 'ready' && jobFilesLive(jobFilesJob(id))) startJobFilesTimer(id);
+}
+
+async function loadMoreJobFiles(id, trigger) {
+  const entry = jobFilesCache.get(id);
+  if (!entry || entry.status !== 'ready' || !entry.hasMore || entry.loadingMore) return;
+  entry.loadingMore = true;
+  entry.moreError = '';
+  const seq = entry.seq;
+  const offset = entry.nextOffset;
+  setBusy(trigger, true);
+  try {
+    const data = await fetchJobFilesPage(id, offset, JOB_FILES_PAGE);
+    if (seq !== entry.seq) return;
+    mergeJobFilesPage(entry, data, offset, true);
+  } catch (error) {
+    if (seq !== entry.seq) return;
+    entry.moreError = friendlyError(error);
+  } finally {
+    entry.loadingMore = false;
+    if (trigger.isConnected) setBusy(trigger, false);
+    if (entry.open) {
+      const panel = jobFilesPanel(id);
+      if (panel) renderJobFiles(panel, id);
+    }
+  }
+}
+
 /* --- events --------------------------------------------------------------- */
 
 $('#add-drive').addEventListener('click', () => { location.hash = '#/setup'; });
@@ -8958,6 +9558,20 @@ $('#home-view').addEventListener('click', async (event) => {
     return;
   }
 
+  if (action === 'job-files') {
+    toggleJobFiles(id, trigger);
+    return;
+  }
+  if (action === 'job-files-retry') {
+    const row = trigger.closest('.job-row');
+    const panel = row ? row.querySelector('.job-files') : null;
+    if (panel) loadJobFiles(id, panel);
+    return;
+  }
+  if (action === 'job-files-more') {
+    loadMoreJobFiles(id, trigger);
+    return;
+  }
   if (action === 'change-dest') {
     const job = accountJobs().find(item => item.id === id);
     if (job && PAUSED_STATUSES.includes(job.status) && job.mode !== 'sync') chooseResumeDestination(job, trigger);
@@ -8968,6 +9582,7 @@ $('#home-view').addEventListener('click', async (event) => {
     const job = accountJobs().find(item => item.id === id);
     if (!job || job.status !== 'done') return;
     dismissedJobs.add(id);
+    forgetJobFiles(id);
     resumedJobs.delete(id);
     jobPercentFloor.delete(id);
     try { localStorage.setItem('cloud-ferry.dismissed-jobs', JSON.stringify([...dismissedJobs])); }
@@ -9079,7 +9694,10 @@ $('#setup-body').addEventListener('keydown', (event) => {
   const target = event.target;
   if (!target || target.tagName !== 'INPUT' || target.disabled) return;
   event.preventDefault();
-  onSetupNext();
+  if (wizard.method === 'yandex') {
+    if (document.getElementById('yandex-setup-save')) saveYandexSetup();
+    else startYandexDevice();
+  } else onSetupNext();
 });
 $('#setup-body').addEventListener('input', (event) => {
   clearFieldError(event.target);
@@ -9095,13 +9713,9 @@ $('#setup-body').addEventListener('click', (event) => {
   const method = event.target.closest('[data-method]');
   if (method) { chooseMethod(method.dataset.method); return; }
   if (event.target.closest('#yandex-start, #yandex-retry')) { startYandexDevice(); return; }
+  if (event.target.closest('#yandex-setup-reset')) { resetYandexSetup(); return; }
+  if (event.target.closest('#yandex-setup-save')) { saveYandexSetup(); return; }
   if (event.target.closest('#yandex-cancel')) { cancelYandexAttempt(); return; }
-  const help = event.target.closest('#token-help-toggle');
-  if (help) {
-    wizard.customOAuth = !yandexAuth.available;
-    chooseMethod('yandex');
-    return;
-  }
   if (event.target.closest('#copy-device-code')) {
     copyText(yandexAuth.userCode).then(() => setYandexLive('Код скопирован.'), () => setYandexLive('Выделите код и скопируйте вручную.'));
     return;
@@ -9175,7 +9789,8 @@ function keepDialogFocus(dialog, event) {
   }
 }
 
-/* Пока идёт запуск скачивания, «Закрыть» и Esc не должны закрывать диалог. */
+/* Помечает кнопки закрытия диалога недоступными. Нужно только для DELETE
+   аккаунта: запрос уже отправлен и отменять его нельзя. */
 function setDialogCancelBlocked(dialog, blocked) {
   if (!dialog) return;
   for (const button of dialog.querySelectorAll('[data-dialog-close]')) {
@@ -9188,7 +9803,6 @@ function closeDialog(dialog) {
   if (!dialog || !dialog.open) return false;
   if (dialog.id === 'exit-dialog' && exitBusy) return false;
   if (dialog.id === 'folder-dialog') {
-    if (flowBusy) return false;
     requestCloseFlow();
     return true;
   }
@@ -9231,10 +9845,10 @@ $('#exit-dialog')?.addEventListener('cancel', (event) => {
 /* --- события флоу «Новое скачивание» -------------------------------------- */
 
 /* Esc: сначала закрывает открытую форму создания папки, затем диалог.
-   Во время запуска задачи Esc игнорируется (X/«Назад» — aria-disabled). */
+   Закрытие во время запуска разрешено: ожидание ответа отменяется, а сервер
+   мог уже принять задачу. «Назад» на это время остаётся aria-disabled. */
 function handleFlowEscape() {
-  if (flowBusy) return;
-
+  abortFlowLaunch();
   if (folder.confirmPath) {
     cancelFolderConfirm(folder.confirmPath);
     return;
