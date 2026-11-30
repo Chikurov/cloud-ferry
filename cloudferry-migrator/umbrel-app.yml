@@ -85,7 +85,7 @@ support: https://github.com/chikurov/cloud-ferry/issues
 port: 8741
 gallery: []
 path: ""
-icon: https://raw.githubusercontent.com/chikurov/cloud-ferry/main/icon.png
+icon: https://raw.githubusercontent.com/chikurov/cloud-ferry/main/store-icon.png
 
 defaultUsername: ""
 defaultPassword: ""
