@@ -1,6 +1,7 @@
 <p align="center"><img src="store-icon.png" width="80" alt=""></p>
 <h1 align="center">Cloud Ferry</h1>
 <p align="center">Скачивайте файлы и папки с Яндекс Диска на Umbrel</p>
+<p align="center"><strong>Русский</strong> · <a href="README.en.md">English</a></p>
 
 Выбирайте отдельные файлы или весь диск с исключениями. Подключайте несколько аккаунтов и запускайте параллельные загрузки.
 
