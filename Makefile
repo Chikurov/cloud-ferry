@@ -193,7 +193,7 @@ check-version:
 	@! grep -Eq '^[[:space:]]*image:.*\$$\{OWNER\}' $(COMPOSE) \
 		|| { echo 'error: $${OWNER} is not expanded by umbreld when pulling; write the literal owner into $(COMPOSE)' >&2; exit 1; }
 	@! grep -Eq '^[[:space:]]*export OWNER=' $(EXPORTS) \
-		|| { echo "error: $(EXPORTS) must not export OWNER; $(COMPOSE) holds the literal owner, see INSTALL.md" >&2; exit 1; }
+		|| { echo "error: $(EXPORTS) must not export OWNER; $(COMPOSE) holds the literal owner, see docs/RELEASE.md" >&2; exit 1; }
 	@sh -n $(EXPORTS) || { echo "error: $(EXPORTS) is not valid sh" >&2; exit 1; }
 	@grep -Fq "$(RCLONE_IMAGE)" $(COMPOSE) || { echo "error: $(COMPOSE) rclone image is not pinned" >&2; exit 1; }
 	@grep -Fq "$(RCLONE_IMAGE)" $(STANDALONE_COMPOSE) || { echo "error: $(STANDALONE_COMPOSE) rclone image is not pinned" >&2; exit 1; }
