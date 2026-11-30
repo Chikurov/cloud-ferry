@@ -1,17 +1,10 @@
-<p align="center"><img src="icon-256.png" width="80" alt=""></p>
+<p align="center"><img src="store-icon.png" width="80" alt=""></p>
 <h1 align="center">Cloud Ferry</h1>
 <p align="center">Скачивайте файлы и папки с Яндекс Диска на Umbrel</p>
 
 Выбирайте отдельные файлы или весь диск с исключениями. Подключайте несколько аккаунтов и запускайте параллельные загрузки.
 
-![Главный экран Cloud Ferry на демонстрационных данных](docs/readme/home-light.png)
-
-<details>
-<summary>Тёмная тема</summary>
-
-![Главный экран в тёмной теме](docs/readme/home-dark.png)
-
-</details>
+![Главный экран Cloud Ferry в тёмной теме](docs/readme/home-dark.png)
 
 ## Установка
 
