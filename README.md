@@ -1,24 +1,30 @@
 <p align="center"><img src="store-icon.png" width="80" alt=""></p>
 <h1 align="center">Cloud Ferry</h1>
-<p align="center">Скачивайте файлы и папки с Яндекс Диска на Umbrel</p>
-<p align="center"><strong>Русский</strong> · <a href="README.en.md">English</a></p>
+<p align="center">Download files and folders from Yandex Disk to your Umbrel</p>
+<p align="center"><strong>English</strong> · <a href="README.ru.md">Русский</a></p>
 
-Выбирайте отдельные файлы или весь диск с исключениями. Подключайте несколько аккаунтов и запускайте параллельные загрузки.
+Pick individual files or the entire disk with exclusions. Connect multiple accounts and run parallel downloads.
 
-![Главный экран Cloud Ferry в тёмной теме](docs/readme/home-dark.png)
+![Cloud Ferry main screen in the dark theme](docs/readme/home-dark.png)
 
-## Установка
+## Installation
 
-- [Установить из Community App Store](INSTALL.md).
-- [Собрать текущие исходники через Docker Compose](deploy/standalone/README.md).
-- Для знакомства с интерфейсом скачайте [preview.html](preview.html) и откройте его в браузере. Демо использует учебные данные.
+- [Install from the Community App Store](INSTALL.md).
+- [Build the current sources with Docker Compose](deploy/standalone/README.md).
+- To explore the interface without installing, download [preview.html](preview.html) and open it in a browser. The demo uses sample data.
 
-## Первое скачивание
+## First download
 
-1. Нажмите **Подключить диск** и войдите через Яндекс ID (QR) или с паролем приложения.
-2. Нажмите **Скачать**, выберите файлы и нажмите **Далее**.
-3. На экране **Сохранить на Umbrel** проверьте папку назначения и нажмите **Скачать**.
+1. Click **Connect disk** and sign in with Yandex ID (QR) or an app password. QR sign-in works without Yandex 360; app-password sign-in requires Yandex 360.
+2. Click **Download**, select files, and click **Next**.
+3. On the **Save to Umbrel** screen, review the destination and click **Download**.
 
-При новом скачивании существующие файлы пропускаются. При продолжении задачи изменившиеся файлы могут быть перезаписаны. Для параллельных загрузок выбирайте отдельные папки, которые не вложены друг в друга.
+The app interface is currently in Russian; the UI labels above are translated for this overview.
 
-[Руководство](docs/USER-GUIDE.md) · [Разработка](docs/DEVELOPMENT.md) · [Сообщить о проблеме](https://github.com/Chikurov/cloud-ferry/issues) · [MIT](LICENSE)
+On a new download, files that already exist in the destination are skipped. When a task is resumed, changed files may be updated. For parallel downloads, choose separate destination folders that are not nested inside each other.
+
+[User guide (Russian)](docs/USER-GUIDE.md) · [Development (Russian)](docs/DEVELOPMENT.md) · [Report an issue](https://github.com/Chikurov/cloud-ferry/issues) · [MIT](LICENSE)
+
+---
+
+The full documentation is currently available in Russian. This page is a short English overview.
