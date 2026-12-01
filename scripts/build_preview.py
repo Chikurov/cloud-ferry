@@ -66,6 +66,7 @@ def build() -> str:
     index = read(WEB / "index.html")
     style = read(WEB / "style.css")
     theme = read(WEB / "theme.js")
+    i18n = read(WEB / "i18n.js")
     auth = read(WEB / "auth-view.js")
     transfer = read(WEB / "transfer-view.js")
     app = read(WEB / "app.js")
@@ -76,6 +77,12 @@ def build() -> str:
     html = re.sub(
         r'<script src="/theme\.js"></script>\s*',
         SHOT_BOOT + inline_script(theme) + SHOT_STYLE,
+        html,
+        count=1,
+    )
+    html = re.sub(
+        r'<script src="/i18n\.js"></script>\s*',
+        lambda _match: inline_script(i18n),
         html,
         count=1,
     )

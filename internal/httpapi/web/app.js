@@ -2071,7 +2071,9 @@ function updateDriveOptions(picker, activeID) {
     const options = state.accounts.map((drive, index) => {
       const label = labels[index];
       const duplicate = labels.indexOf(label) !== labels.lastIndexOf(label);
-      return new Option(duplicate ? label + ' · ' + (index + 1) : label, drive.id);
+      const option = new Option(duplicate ? label + ' · ' + (index + 1) : label, drive.id);
+      option.dataset.i18nSkip = '';
+      return option;
     });
     picker.replaceChildren(...options);
     picker.dataset.signature = signature;
@@ -2176,14 +2178,15 @@ function jobSourceFiles(job) {
     : [];
 }
 
-/* «2 папки и 3 файла» — одна подпись источника для проверки и итога. */
+/* «Папок: 2 · Отдельных файлов: 3» — одна подпись источника для проверки
+   и итога. Имена папок и файлов сюда не попадают. */
 function selectionLabel(folders, files) {
   const folderCount = Array.isArray(folders) ? folders.length : 0;
   const fileCount = Array.isArray(files) ? files.length : 0;
   if (!folderCount && !fileCount) return 'Весь Диск';
-  if (folderCount && fileCount) return `${pluralFolders(folderCount)} и ${formatFiles(fileCount)}`;
-  if (folderCount) return pluralFolders(folderCount);
-  return formatFiles(fileCount);
+  if (folderCount && fileCount) return `Папок: ${folderCount} · Отдельных файлов: ${fileCount}`;
+  if (folderCount) return `Папок: ${folderCount}`;
+  return `Отдельных файлов: ${fileCount}`;
 }
 
 function flowSourcePaths() {

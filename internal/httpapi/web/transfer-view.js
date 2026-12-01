@@ -30,19 +30,26 @@ function renderJobList(jobs) {
     }
     const paths = [...jobSourcePaths(job), ...jobSourceFiles(job)];
     const title = job.excludedFolders?.length ? wholeDiskLabel(job.excludedFolders) : paths.length === 1 ? shortPath(paths[0]) : jobSourceLabel(job);
-    row.querySelector('h2').textContent = title;
+    /* Заголовок — имя источника только при одном пути и без исключений.
+       Счётчик и «Весь диск» остаются UI-строками и должны переводиться. */
+    const titleIsUserData = !job.excludedFolders?.length && paths.length === 1;
+    const heading = row.querySelector('h2');
+    heading.textContent = title;
+    heading.toggleAttribute('data-i18n-skip', titleIsUserData);
     const button = row.querySelector('button');
+    button.toggleAttribute('data-i18n-user-title', titleIsUserData);
     const paused = PAUSED_STATUSES.includes(job.status);
     const failed = job.status === 'failed';
     const done = job.status === 'done';
     const label = done ? 'Убрать из списка' : paused ? (failed ? 'Повторить' : 'Продолжить') : 'Приостановить';
+    const buttonLabel = label + ' · ' + title;
+    if (button.getAttribute('aria-label') !== buttonLabel) button.setAttribute('aria-label', buttonLabel);
     if (row.dataset.status !== job.status) {
       row.dataset.status = job.status;
       button.hidden = job.status === 'verifying';
       button.dataset.id = job.id;
       button.dataset.action = done ? 'dismiss-job' : paused ? 'resume' : 'stop';
       button.title = label;
-      button.setAttribute('aria-label', label + ' · ' + title);
       button.innerHTML = icon(done ? 'close' : paused ? 'resume' : 'pause');
       /* В очереди кнопка остаётся доступной — пауза сработает, — но
          aria-busy честно говорит, что запуск ещё не завершён. */
@@ -62,6 +69,8 @@ function renderJobList(jobs) {
     const known = done || Number(job.stats?.totalBytes) > 0 || percent > 0;
     const stateText = jobStateText(job);
     const progress = row.querySelector('.job-progress');
+    if (titleIsUserData) progress.setAttribute('data-i18n-skip-attr', 'aria-label');
+    else progress.removeAttribute('data-i18n-skip-attr');
     progress.setAttribute('aria-label', title);
     progress.classList.toggle('progress--prepare', preparing);
     progress.querySelector('i').style.width = `${known ? percent : 0}%`;

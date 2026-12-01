@@ -5,7 +5,7 @@
 
 Pick individual files or the entire disk with exclusions. Connect multiple accounts and run parallel downloads.
 
-![Cloud Ferry main screen in the dark theme](docs/readme/home-dark.png)
+![Cloud Ferry main screen in the dark theme](docs/readme/home-dark-en.png)
 
 ## Installation
 
@@ -19,7 +19,7 @@ Pick individual files or the entire disk with exclusions. Connect multiple accou
 2. Click **Download**, select files, and click **Next**.
 3. On the **Save to Umbrel** screen, review the destination and click **Download**.
 
-The app interface is currently in Russian; the UI labels above are translated for this overview.
+The interface is available in English and Russian; choose the language in Settings.
 
 On a new download, files that already exist in the destination are skipped. When a task is resumed, changed files may be updated. For parallel downloads, choose separate destination folders that are not nested inside each other.
 

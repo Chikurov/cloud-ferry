@@ -9,6 +9,7 @@
   <!-- Тема ставится до style.css: первый кадр уже в выбранной теме. Отдельный
        файл, потому что CSP script-src 'self' блокирует inline-скрипты. -->
   <script src="/theme.js"></script>
+  <script src="/i18n.js"></script>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='7' fill='%230066d6'/%3E%3Cpath d='M7.2 18a4.2 4.2 0 0 1-.4-8.38A5.6 5.6 0 0 1 17.6 10.6 3.7 3.7 0 0 1 17 18H7.2Z' fill='none' stroke='white' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/style.css">
 </head>
@@ -60,7 +61,10 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7.2 18a4.2 4.2 0 0 1-.4-8.38A5.6 5.6 0 0 1 17.6 10.6 3.7 3.7 0 0 1 17 18H7.2Z"/></svg>
       </span>
       <span>Cloud Ferry</span>
-
+    </div>
+    <div class="setup-lang" role="group" aria-label="Язык интерфейса">
+      <button class="btn btn--quiet btn--sm" type="button" data-lang-value="ru" aria-pressed="true">Русский</button>
+      <button class="btn btn--quiet btn--sm" type="button" data-lang-value="en" aria-pressed="false">English</button>
     </div>
 
     <div class="setup-card">
@@ -251,6 +255,14 @@
         <div class="theme-choice" role="group" aria-label="Тема оформления">
           <button class="theme-choice-option js-theme-set" type="button" data-theme-value="light" aria-pressed="false">Светлая</button>
           <button class="theme-choice-option js-theme-set" type="button" data-theme-value="dark" aria-pressed="false">Тёмная</button>
+        </div>
+      </section>
+
+      <section class="account-theme" aria-labelledby="account-language-title">
+        <h3 class="account-theme-title" id="account-language-title">Язык</h3>
+        <div class="theme-choice" role="group" aria-label="Язык интерфейса">
+          <button class="theme-choice-option" type="button" data-lang-value="ru" aria-pressed="true">Русский</button>
+          <button class="theme-choice-option" type="button" data-lang-value="en" aria-pressed="false">English</button>
         </div>
       </section>
     </div>
