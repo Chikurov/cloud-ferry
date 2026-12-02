@@ -28,7 +28,7 @@ CHROMIUM = Path("/Applications/Chromium.app/Contents/MacOS/Chromium")
 VIEWPORT = {"width": 1100, "height": 800}
 
 SKIP = (
-    "[data-i18n-skip],#account-login,#account-cell-login,"
+    "[data-i18n-skip],#account-login,#account-cell-login,#live,#flow-live,"
     "#folder-path,.folder-row-name,.file-name,.review-path,.review-chip,"
     ".job-file-path,.now-failure-list li"
 )
@@ -167,6 +167,27 @@ def run(browser, base: str) -> list[str]:
     # Home, account panel, exit dialog, live files, pause toast.
     page = browser.new_page(viewport=VIEWPORT)
     open_preview(page, base, "/preview.html?shot=downloads&freeze=1&lang=en")
+    templates = page.evaluate(
+        """() => {
+          const t = window.CloudFerryI18n;
+          return [
+            t.format('Идёт скачивание: {source}', {source: 'Настройки'}),
+            t.format('Выбрана вся папка «{name}»', {name: 'Скачать'}),
+            t.format('Объём: {files} · {size}', {files: '3,2 ГБ', size: '3,2 ГБ'}),
+            t.translateWithData('Скачивание приостановлено. Настройки · /downloads/test', ['Настройки', '/downloads/test']),
+            t.translateWithData('Скачивание приостановлено. Скачать · /downloads/3,2 ГБ', ['Скачать', '/downloads/3,2 ГБ']),
+          ];
+        }"""
+    )
+    expected_templates = [
+        "Downloading: Настройки",
+        "The whole folder “Скачать” is selected",
+        "Size: 3,2 ГБ · 3,2 ГБ",
+        "Download paused. Настройки · /downloads/test",
+        "Download paused. Скачать · /downloads/3,2 ГБ",
+    ]
+    if templates != expected_templates:
+        failures.append(f"dynamic templates: {templates!r}, expected {expected_templates!r}")
     expect_text(page, "#flow-start", "Download", "home", failures)
     expect_text(page, "#account-cell-login", "alex.demo", "home", failures)
     expect_text(page, "#job-list .job-row h2", "Photos", "home", failures)

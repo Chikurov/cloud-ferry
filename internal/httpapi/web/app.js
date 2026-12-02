@@ -329,8 +329,39 @@ function dialogOpen() {
 let deferredAnnouncements = [];
 const MAX_DEFERRED_ANNOUNCEMENTS = 2;
 
-function announce(text) {
-  const value = String(text || '').trim();
+function translateTemplate(template, values) {
+  const api = window.CloudFerryI18n;
+  if (api && typeof api.format === 'function') return api.format(template, values);
+  return values ? String(template).replace(/\{([A-Za-z0-9_]+)\}/g, (match, key) =>
+    Object.prototype.hasOwnProperty.call(values, key) ? String(values[key]) : match) : String(template || '');
+}
+
+function sourceIsUserData(job) {
+  const paths = [...jobSourcePaths(job), ...jobSourceFiles(job)];
+  return !job.excludedFolders?.length && paths.length === 1;
+}
+
+function translateSourceLabel(value) {
+  return /^(Папок:|Отдельных файлов:|Весь диск)/.test(value) ? translateText(value) : value;
+}
+
+function jobToastUserData(job) {
+  return [displayPath(job.dest), ...(sourceIsUserData(job) ? [jobSourceLabel(job)] : [])];
+}
+
+function translateText(value) {
+  const api = window.CloudFerryI18n;
+  return api && typeof api.translate === 'function' ? api.translate(String(value || '')) : String(value || '');
+}
+
+function translateWithData(value, data) {
+  const api = window.CloudFerryI18n;
+  if (api && typeof api.translateWithData === 'function') return api.translateWithData(value, data);
+  return String(value || '');
+}
+
+function announce(text, values) {
+  const value = String(values ? translateTemplate(text, values) : translateTemplate(text)).trim();
   if (!value) return;
   if (dialogOpen()) {
     deferredAnnouncements.push(value);
@@ -651,7 +682,12 @@ function trimToasts(host) {
 const TOAST_TIMEOUT = 6000;
 
 function showToast(options = {}) {
-  const { type = 'info', title, message = '', action = null, id = '', persistent } = options || {};
+  const { type = 'info', action = null, id = '', persistent, userData = null } = options || {};
+  let { title, message = '' } = options || {};
+  if (Array.isArray(userData) && userData.length) {
+    title = translateWithData(title, userData);
+    message = translateWithData(message, userData);
+  }
   /* Пока открыт диалог флоу, тост показываем внутри него: #toasts снаружи
      inert и иначе ждал бы закрытия. */
   const flowHost = dialogOpen() ? $('#toasts-flow') : null;
@@ -674,8 +710,16 @@ function showToast(options = {}) {
       ${action ? `<div class="toast-actions"><button class="btn ${action.variant === 'danger' ? 'btn--danger' : 'btn--secondary'} btn--sm" type="button">${escapeHtml(action.label)}</button></div>` : ''}
     </div>
     <button class="toast-close" type="button" aria-label="Скрыть уведомление">${icon('close')}</button>`;
-  item.querySelector('.toast-title').textContent = title;
-  if (message) writeToastMessage(item, message);
+  const titleNode = item.querySelector('.toast-title');
+  titleNode.textContent = title;
+  if (Array.isArray(userData) && userData.length) titleNode.setAttribute('data-i18n-skip', '');
+  if (message) {
+    writeToastMessage(item, message);
+    if (Array.isArray(userData) && userData.length) {
+      const messageNode = item.querySelector('.toast-message');
+      if (messageNode) messageNode.setAttribute('data-i18n-skip', '');
+    }
+  }
 
   const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   let hideTimer = null;
@@ -2448,7 +2492,10 @@ function notifyJobStatus(job) {
     return;
   }
   if (job.status === 'running' || job.status === 'verifying' || job.status === 'queued') {
-    announce(`${statusOf(job)[0]}: ${jobSourceLabel(job)}`);
+    announce('{status}: {source}', {
+      status: window.CloudFerryI18n ? window.CloudFerryI18n.translate(statusOf(job)[0]) : statusOf(job)[0],
+      source: translateSourceLabel(jobSourceLabel(job)),
+    });
     return;
   }
   if (job.status === 'done') {
@@ -2461,6 +2508,7 @@ function notifyJobStatus(job) {
       type: 'error', id: `job-${job.id}`,
       title: job.errorTitle || 'Скачивание не завершено',
       message: `${jobSourceLabel(job)} · ${displayPath(job.dest)}. ${job.errorAdvice || 'Проверьте место на сервере и повторите.'}`,
+      userData: jobToastUserData(job),
       action: { label: 'Повторить', onClick: () => resumeJob(job.id, null) },
     });
     return;
@@ -2470,6 +2518,7 @@ function notifyJobStatus(job) {
       type: 'warn', id: `job-${job.id}`,
       title: 'Скачивание приостановлено',
       message: `${jobSourceLabel(job)} · ${displayPath(job.dest)}. Продолжите — скачанные файлы не будут скачаны снова.`,
+      userData: jobToastUserData(job),
       action: { label: 'Продолжить', onClick: () => resumeJob(job.id, null) },
     });
   }
@@ -2642,9 +2691,9 @@ let reviewShowAll = false;
 
 /* Голосовые уведомления внутри диалога: #live снаружи модального окна inert,
    поэтому готовый объём и лимиты идут в live-region самого диалога. */
-function flowAnnounce(text) {
+function flowAnnounce(text, values) {
   const node = $('#flow-live');
-  const value = String(text || '').trim();
+  const value = String(values ? translateTemplate(text, values) : translateTemplate(text)).trim();
   if (!node || !value) return;
   if (node.textContent === value) {
     node.textContent = '';
@@ -3564,7 +3613,7 @@ function confirmFolderSelection(path) {
   renderFlowFooter();
   const checkbox = document.querySelector(`.folder-check[data-path="${cssEscape(path)}"]`);
   if (checkbox) checkbox.focus({ preventScroll: true });
-  if (ok) flowAnnounce(`Выбрана вся папка «${displayPath(shortPath(path) || path)}»`);
+  if (ok) flowAnnounce('Выбрана вся папка «{name}»', { name: displayPath(shortPath(path) || path) });
 }
 
 function toggleFolderSelection(path, checked) {
@@ -4221,9 +4270,9 @@ function ensurePreflight({ retry = false, recheck = false } = {}) {
           ? 'Оценка не завершилась за 10 минут'
           : 'Не удалось оценить объём');
       } else if (view.kind === 'nofit') {
-        flowAnnounce(`Не хватает ${humanBytes(estimateShortage(view))}`);
+        flowAnnounce('Не хватает {size}', { size: translateText(humanBytes(estimateShortage(view))) });
       } else {
-        flowAnnounce(`Объём: ${formatFiles(view.files)} · ${humanBytes(view.bytes)}`);
+        flowAnnounce('Объём: {files} · {size}', { files: translateText(formatFiles(view.files)), size: translateText(humanBytes(view.bytes)) });
       }
     }
   })();

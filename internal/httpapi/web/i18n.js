@@ -27,7 +27,9 @@
     '.review-path',
     '.review-chip',
     '.job-file-path',
-    '.now-failure-list li'
+    '.now-failure-list li',
+    '#live',
+    '#flow-live'
   ].join(', ');
 
   function readLang() {
@@ -167,6 +169,11 @@
     'Яндекс Диск': 'Yandex Disk',
     'Облако': 'Cloud',
     'Весь диск': 'Entire disk',
+    'Идёт скачивание: {source}': 'Downloading: {source}',
+    'Скачивание приостановлено. {source} · {destination}': 'Download paused. {source} · {destination}',
+    'Выбрана вся папка «{name}»': 'The whole folder “{name}” is selected',
+    'Не хватает {size}': 'Short by {size}',
+    'Объём: {files} · {size}': 'Size: {files} · {size}',
     'Весь Диск': 'Entire disk',
     'Весь диск с исключениями': 'Entire disk with exclusions',
     'Нужно войти заново': 'Sign in again',
@@ -753,6 +760,35 @@
     return value;
   }
 
+  /* Explicit templates for strings with user data. Placeholders are
+     substituted after the template itself has been translated, so a folder
+     named "Настройки" is never treated as a UI phrase. */
+  function translateTemplate(template, values) {
+    if (typeof template !== 'string') return '';
+    const translated = translateString(template);
+    if (!values) return translated;
+    return translated.replace(/\{([A-Za-z0-9_]+)\}/g, (match, key) =>
+      Object.prototype.hasOwnProperty.call(values, key) ? String(values[key]) : match);
+  }
+
+  /* Protect dynamic values inside a legacy composite message, then translate
+     the surrounding UI text. Used for toasts that still build a whole string. */
+  function translateWithData(value, data) {
+    if (typeof value !== 'string' || !value) return '';
+    const saved = [];
+    let masked = value;
+    for (const item of data || []) {
+      const text = String(item == null ? '' : item);
+      if (!text) continue;
+      const token = `\uE100${saved.length}\uE101`;
+      saved.push(text);
+      masked = masked.split(text).join(token);
+    }
+    let out = translateString(masked);
+    out = out.replace(/\uE100(\d+)\uE101/g, (match, index) => saved[Number(index)] ?? match);
+    return out;
+  }
+
   function translateAttribute(value, element) {
     if (typeof value !== 'string' || !CYRILLIC.test(value)) return value;
     if (element && element.hasAttribute && element.hasAttribute('data-i18n-user-title')) {
@@ -905,6 +941,8 @@
     setLang,
     translate: translateString,
     translateAttribute,
+    format: translateTemplate,
+    translateWithData,
     apply: start
   };
 
