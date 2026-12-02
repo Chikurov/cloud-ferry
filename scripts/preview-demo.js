@@ -5,16 +5,32 @@
   const params = new URLSearchParams(location.search);
   const shot = params.get('shot') || '';
   const freeze = params.has('freeze') || !!shot;
-  const catalogue = [
+  /* Демо-данные не часть интерфейса: на английском показываем английские
+     названия папок, чтобы скриншот не смешивал языки. Боевой UI не затрагивается. */
+  let demoLang = params.get('lang') || '';
+  if (!demoLang) {
+    try { demoLang = localStorage.getItem('cloudferry-lang') || ''; } catch (e) { /* ignore */ }
+  }
+  const en = demoLang === 'en';
+  const folderNames = en
+    ? { photos: 'Photos', videos: 'Videos', documents: 'Documents', music: 'Music', newFolder: 'New' }
+    : { photos: 'Фотографии', videos: 'Видео', documents: 'Документы', music: 'Музыка', newFolder: 'Новые' };
+  const catalogue = en ? [
+    ['Photos/Riga/Morning.jpg', 3 * gb], ['Photos/Summer.jpg', 5 * gb],
+    ['Videos/Concert.mp4', 6 * gb], ['Documents/Archive.pdf', 140 * mb],
+    ['Music/Album.flac', gb], ['Notes.txt', 8240],
+  ] : [
     ['Фотографии/Рига/Утро.jpg', 3 * gb], ['Фотографии/Лето.jpg', 5 * gb],
     ['Видео/Концерт.mp4', 6 * gb], ['Документы/Архив.pdf', 140 * mb],
     ['Музыка/Альбом.flac', gb], ['Заметки.txt', 8240],
   ];
-  const accounts = [{ id: 'personal', login: 'alex.demo', provider: 'yandex-oauth', status: 'ok', name: 'Яндекс Диск' }];
+  const accounts = [{ id: 'personal', login: 'alex.demo', provider: 'yandex-oauth', status: 'ok', name: en ? 'Yandex Disk' : 'Яндекс Диск' }];
   if (!shot || shot === 'connect') {
-    accounts.push({ id: 'work', login: 'studio.demo', provider: 'yandex-token', status: 'ok', name: 'Яндекс Диск' });
+    accounts.push({ id: 'work', login: 'studio.demo', provider: 'yandex-token', status: 'ok', name: en ? 'Yandex Disk' : 'Яндекс Диск' });
   }
-  const dirs = new Set(['/downloads', '/downloads/Новые', '/downloads/Видео', '/downloads/Музыка', '/downloads/Фото', '/downloads/Документы']);
+  const dirs = new Set(en
+    ? ['/downloads', `/downloads/${folderNames.newFolder}`, `/downloads/${folderNames.videos}`, `/downloads/${folderNames.music}`, `/downloads/${folderNames.photos}`, `/downloads/${folderNames.documents}`]
+    : ['/downloads', '/downloads/Новые', '/downloads/Видео', '/downloads/Музыка', '/downloads/Фото', '/downloads/Документы']);
   const jobs = [];
   let uid = 0;
   let last = Date.now();
@@ -34,15 +50,15 @@
     return { ...request, id: 'preview-' + ++uid, mode: 'copy', status, dest, createdAt: new Date().toISOString(),
       stats: { bytes, totalBytes: total, elapsedTime: bytes ? 180 : 0, speed: status === 'running' ? speed * mb : 0, eta } };
   }
-  const homeRunning = job('personal', { sourcePaths: ['Фотографии'] }, '/downloads/Фото', 'running', 3.2 * gb, 8.5);
+  const homeRunning = job('personal', { sourcePaths: [folderNames.photos] }, en ? '/downloads/Photos' : '/downloads/Фото', 'running', 3.2 * gb, 8.5);
   if (shot === 'home') {
     jobs.push(homeRunning);
   } else if (shot === 'downloads' || shot === 'select' || shot === 'destination' || !shot) {
     jobs.push(
       homeRunning,
-      job('personal', { sourcePaths: ['Видео'] }, '/downloads/Видео', 'queued', 0, 0),
-      job('personal', { sourcePaths: ['Документы'] }, '/downloads/Документы', 'canceled', 70 * mb, 0),
-      job('personal', { sourcePaths: ['Музыка'] }, '/downloads/Музыка', 'done', gb, 0),
+      job('personal', { sourcePaths: [folderNames.videos] }, `/downloads/${folderNames.videos}`, 'queued', 0, 0),
+      job('personal', { sourcePaths: [folderNames.documents] }, `/downloads/${folderNames.documents}`, 'canceled', 70 * mb, 0),
+      job('personal', { sourcePaths: [folderNames.music] }, `/downloads/${folderNames.music}`, 'done', gb, 0),
     );
     if (jobs[1]) jobs[1].startsAt = freeze ? Date.now() + 86400000 : Date.now() + 45000;
   }
@@ -68,7 +84,7 @@
   const conflict = (dest, id) => jobs.some(j => j.id !== id && ['queued', 'running'].includes(j.status) &&
     (j.dest === dest || j.dest.startsWith(dest + '/') || dest.startsWith(j.dest + '/')));
   function addAccount(login, provider) {
-    const account = { id: 'drive-' + ++uid, login: login || 'demo.' + uid, status: 'ok', provider, name: 'Яндекс Диск' };
+    const account = { id: 'drive-' + ++uid, login: login || 'demo.' + uid, status: 'ok', provider, name: en ? 'Yandex Disk' : 'Яндекс Диск' };
     accounts.push(account);
     return account;
   }
@@ -76,7 +92,7 @@
     advance();
     const u = new URL(url, 'https://preview.local'), p = u.pathname, path = u.searchParams.get('path') || '';
     const body = opts.body ? JSON.parse(opts.body) : {};
-    if (p === '/api/state') return json({ accounts, jobs, downloads: '/downloads/Новые' });
+    if (p === '/api/state') return json({ accounts, jobs, downloads: `/downloads/${folderNames.newFolder}` });
     if (p === '/api/system') return json({ roots: [{ path: '/downloads', free: 240 * gb, total: 500 * gb }], cloud: { accountId: accounts.at(-1)?.id, status: 'ok', used: 28 * gb, total: 100 * gb } });
     if (p === '/api/oauth/yandex/status') return json({ available: !new URLSearchParams(location.search).has('manual') });
     if (p === '/api/oauth/yandex/device/start') {
@@ -109,7 +125,7 @@
         return json({ dirs: [...new Set(children)].map(name => ({ name })) });
       }
     }
-    if (p === '/api/jobs/existing') return json({ items: body.sourcePaths.map(path => ({ path, exists: path === 'Документы', entries: path === 'Документы' ? 1 : 0 })) });
+    if (p === '/api/jobs/existing') return json({ items: body.sourcePaths.map(path => ({ path, exists: path === folderNames.documents, entries: path === folderNames.documents ? 1 : 0 })) });
     if (p === '/api/fs/folders') return json({ path, parent: path === '/downloads' ? null : parent(path), roots: ['/downloads'], free: 240 * gb, total: 500 * gb, writable: true, entries: [...dirs].filter(item => parent(item) === path).map(item => ({ name: leaf(item), path: item })) });
     if (p === '/api/fs/dirs') { if (dirs.has(body.path)) return json({ error: 'Такая папка уже есть' }, 409); dirs.add(body.path); return json({ path: body.path }, 201); }
     if (p === '/api/preflight') {
@@ -129,6 +145,23 @@
       const [, , , id, action] = p.split('/');
       const task = jobs.find(j => j.id === id);
       if (!task) return json({ error: 'Задание не найдено' }, 404);
+      if (action === 'files') {
+        const offset = Math.max(0, Number(u.searchParams.get('offset')) || 0);
+        const limit = Math.max(1, Number(u.searchParams.get('limit')) || 100);
+        const chosen = selected(task).map(([path, size], index) => ({
+          path,
+          size,
+          state: task.status === 'running' && index === 0 ? 'active' : task.status === 'queued' ? 'pending' : 'done',
+        }));
+        return json({
+          files: chosen.slice(offset, offset + limit),
+          total: chosen.length,
+          offset,
+          limit,
+          hasMore: offset + limit < chosen.length,
+          count: chosen.length,
+        });
+      }
       if (action === 'stop') { task.status = 'canceled'; return json({ stopped: id }); }
       if (action === 'resume') {
         const dest = body.destPath || task.dest;
