@@ -40,17 +40,29 @@ function renderJobList(jobs) {
     button.toggleAttribute('data-i18n-user-title', titleIsUserData);
     const paused = PAUSED_STATUSES.includes(job.status);
     const failed = job.status === 'failed';
+    const partial = job.status === 'partial';
     const done = job.status === 'done';
-    const label = done ? 'Убрать из списка' : paused ? (failed ? 'Повторить' : 'Продолжить') : 'Приостановить';
+    const latestCheck = jobLatestCheck(job);
+    const partialDiffers = partial && Number(latestCheck.differ) > 0;
+    const retry = failed || (partial && !partialDiffers);
+    const label = done ? 'Убрать из списка'
+      : partialDiffers ? 'Другая папка'
+      : paused ? (retry ? 'Повторить' : 'Продолжить')
+      : 'Приостановить';
     const buttonLabel = label + ' · ' + title;
     if (button.getAttribute('aria-label') !== buttonLabel) button.setAttribute('aria-label', buttonLabel);
     if (row.dataset.status !== job.status) {
       row.dataset.status = job.status;
-      button.hidden = job.status === 'verifying';
+      /* Пока идёт проверка или подтверждение остановки, повторных действий
+         нет: Resume для этих статусов сервер всё равно отклонит. */
+      button.hidden = job.status === 'verifying' || job.status === 'stopping';
       button.dataset.id = job.id;
-      button.dataset.action = done ? 'dismiss-job' : paused ? 'resume' : 'stop';
+      button.dataset.action = done ? 'dismiss-job'
+        : partialDiffers ? 'change-dest'
+        : paused ? 'resume'
+        : 'stop';
       button.title = label;
-      button.innerHTML = icon(done ? 'close' : paused ? 'resume' : 'pause');
+      button.innerHTML = icon(done ? 'close' : partialDiffers ? 'folder' : paused ? 'resume' : 'pause');
       /* В очереди кнопка остаётся доступной — пауза сработает, — но
          aria-busy честно говорит, что запуск ещё не завершён. */
       button.setAttribute('aria-busy', job.status === 'queued' ? 'true' : 'false');
@@ -58,9 +70,21 @@ function renderJobList(jobs) {
       change.hidden = !paused || job.mode === 'sync';
       change.dataset.id = job.id;
       const error = row.querySelector('.job-error');
-      error.hidden = !failed;
+      error.hidden = !(failed || partial || !!job.warning);
+      error.classList.toggle('is-warning', !failed && !partial && !!job.warning);
       if (failed) error.innerHTML = escapeHtml(job.errorAdvice || job.errorTitle || 'Не удалось скачать') + failureListMarkup(job.failures || [], job.failureCount || 0) +
         (job.failureCount ? `<button class="btn btn--quiet" data-action="copy-failures" data-id="${escapeHtml(job.id)}">Скопировать список</button>` : '');
+      else if (partial) {
+        const check = latestCheck;
+        const counts = [];
+        if (Number(check.missingOnDst) > 0) counts.push(`Пропущено: ${Number(check.missingOnDst)}`);
+        if (Number(check.differ) > 0) counts.push(`Отличается: ${Number(check.differ)}`);
+        if (Number(check.broken) > 0) counts.push(`Ошибок: ${Number(check.broken)}`);
+        error.innerHTML = escapeHtml(job.errorAdvice || job.errorTitle || 'Скачались не все файлы') +
+          (counts.length ? `<span class="job-error-counts">${counts.join(' · ')}</span>` : '');
+      } else if (job.warning) {
+        error.textContent = job.warning;
+      }
     }
     /* Пока движок готовится или пересканирует облако, полоса показывает, что
        работа идёт, а старый процент остаётся видимым и приглушённым. */

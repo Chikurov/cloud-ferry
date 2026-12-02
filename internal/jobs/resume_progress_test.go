@@ -36,23 +36,25 @@ func TestResumeKeepsProgressAndCountsCumulatively(t *testing.T) {
 		t.Fatalf("first attempt stats = %+v", stored.Stats)
 	}
 
-	// Pause, then continue: the old engine job is gone.
+	// Pause: the engine confirms the stop, then the record becomes canceled.
+	fake.responses["job/status"] = map[string]any{"finished": true, "success": false}
 	if _, err := manager.Stop(ctx, job.ID); err != nil {
 		t.Fatalf("stop: %v", err)
 	}
-	fake.responses["job/status"] = map[string]any{"finished": true, "success": true}
+	waitJobStatus(t, st, job.ID, store.StatusCanceled)
+
+	// Resume starts a fresh engine job. Its counters describe the current
+	// attempt only: BytesBase stays zero so the previous attempt's bytes are
+	// not counted twice.
 	resumed, err := manager.Resume(ctx, job.ID)
 	if err != nil {
 		t.Fatalf("resume: %v", err)
 	}
-	if resumed.BytesBase != 400 {
-		t.Fatalf("bytesBase = %d, want 400", resumed.BytesBase)
+	if resumed.BytesBase != 0 {
+		t.Fatalf("bytesBase = %d, want 0 for the current attempt", resumed.BytesBase)
 	}
-	if resumed.Stats.Bytes != 400 || resumed.Stats.TotalBytes != 1000 {
-		t.Fatalf("progress was reset on resume: %+v", resumed.Stats)
-	}
-	if resumed.Stats.Speed != 0 || resumed.Stats.ETA != 0 || resumed.Stats.Errors != 0 || resumed.Stats.ElapsedTime != 0 {
-		t.Fatalf("live stats were not cleared on resume: %+v", resumed.Stats)
+	if resumed.Stats != (store.Stats{}) {
+		t.Fatalf("progress was not reset on resume: %+v", resumed.Stats)
 	}
 
 	// The resumed engine job counts only the remainder: 100 of 300 bytes.
@@ -63,31 +65,26 @@ func TestResumeKeepsProgressAndCountsCumulatively(t *testing.T) {
 	}
 	manager.Poll(ctx)
 	stored, _ = st.Job(job.ID)
-	if stored.Stats.Bytes != 500 || stored.Stats.TotalBytes != 1000 {
-		t.Fatalf("cumulative stats = %+v, want 500/1000", stored.Stats)
+	if stored.Stats.Bytes != 100 || stored.Stats.TotalBytes != 300 {
+		t.Fatalf("current attempt stats = %+v, want 100/300", stored.Stats)
 	}
 
 	// A later answer with a smaller remainder must not rewind the card.
 	fake.responses["core/stats"] = map[string]any{"bytes": 20, "totalBytes": 100}
 	manager.Poll(ctx)
 	stored, _ = st.Job(job.ID)
-	if stored.Stats.Bytes != 500 {
+	if stored.Stats.Bytes != 100 {
 		t.Fatalf("bytes went backwards: %+v", stored.Stats)
 	}
-	if stored.Stats.TotalBytes != 1000 {
+	if stored.Stats.TotalBytes != 300 {
 		t.Fatalf("total shrank: %+v", stored.Stats)
 	}
 
-	// The transfer may finish with fewer transferred bytes than planned: files
-	// already in the destination are skipped. The stored numbers stay, the UI
-	// renders 100 % of the full volume.
+	// A successful finish still has to pass the destination check.
 	fake.responses["job/status"] = map[string]any{"finished": true, "success": true}
 	manager.Poll(ctx)
-	stored, _ = st.Job(job.ID)
-	if stored.Status != store.StatusDone {
-		t.Fatalf("status = %q, want done", stored.Status)
-	}
-	if stored.Stats.Bytes != 500 || stored.Stats.TotalBytes != 1000 {
-		t.Fatalf("final stats = %+v, want 500/1000", stored.Stats)
+	stored = waitJobStatus(t, st, job.ID, store.StatusDone)
+	if stored.Stats.Bytes != 100 || stored.Stats.TotalBytes != 300 {
+		t.Fatalf("final stats = %+v, want 100/300", stored.Stats)
 	}
 }

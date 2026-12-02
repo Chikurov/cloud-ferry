@@ -64,8 +64,17 @@
   }
   if (params.has('empty') || shot === 'connect') { accounts.length = 0; jobs.length = 0; }
   function advance() {
+    const now = Date.now();
+    /* Остановка не мгновенная: запись остаётся stopping, пока движок не
+       подтвердит, что перенос завершён. В демо это короткая задержка. */
+    for (const task of jobs) {
+      if (task.status === 'stopping' && task.stoppingUntil && now >= task.stoppingUntil) {
+        task.status = 'canceled';
+        task.finishedAt = new Date().toISOString();
+      }
+    }
     if (freeze) { last = Date.now(); return; }
-    const now = Date.now(), seconds = Math.max(0, (now - last) / 1000);
+    const seconds = Math.max(0, (now - last) / 1000);
     for (const task of jobs) {
       if (task.status === 'queued' && now >= task.startsAt) { task.status = 'running'; continue; }
       if (task.status !== 'running') continue;
@@ -81,7 +90,7 @@
   const parent = path => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
   const leaf = path => path.slice(path.lastIndexOf('/') + 1);
   const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
-  const conflict = (dest, id) => jobs.some(j => j.id !== id && ['queued', 'running'].includes(j.status) &&
+  const conflict = (dest, id) => jobs.some(j => j.id !== id && ['queued', 'running', 'stopping', 'verifying'].includes(j.status) &&
     (j.dest === dest || j.dest.startsWith(dest + '/') || dest.startsWith(j.dest + '/')));
   function addAccount(login, provider) {
     const account = { id: 'drive-' + ++uid, login: login || 'demo.' + uid, status: 'ok', provider, name: en ? 'Yandex Disk' : 'Яндекс Диск' };
@@ -151,7 +160,9 @@
         const chosen = selected(task).map(([path, size], index) => ({
           path,
           size,
-          state: task.status === 'running' && index === 0 ? 'active' : task.status === 'queued' ? 'pending' : 'done',
+          state: (task.status === 'running' || task.status === 'stopping') && index === 0
+            ? 'active'
+            : task.status === 'queued' ? 'pending' : 'done',
         }));
         return json({
           files: chosen.slice(offset, offset + limit),
@@ -162,8 +173,21 @@
           count: chosen.length,
         });
       }
-      if (action === 'stop') { task.status = 'canceled'; return json({ stopped: id }); }
+      if (action === 'stop') {
+        /* Как и настоящий сервер: ответ 200 не значит, что перенос уже
+           остановлен. Запись остаётся stopping до подтверждения движка. */
+        if (task.status === 'stopping') return json({ stopped: id, status: 'stopping' });
+        if (task.status !== 'running' && task.status !== 'queued') {
+          return json({ error: 'Состояние скачивания изменилось. Обновите список и попробуйте ещё раз.' }, 409);
+        }
+        task.status = 'stopping';
+        task.stoppingUntil = Date.now() + 1200;
+        return json({ stopped: id, status: 'stopping' });
+      }
       if (action === 'resume') {
+        if (['stopping', 'verifying', 'running', 'queued'].includes(task.status)) {
+          return json({ error: 'Не удалось продолжить. Проверьте состояние загрузки и выберите свободную папку.' }, 409);
+        }
         const dest = body.destPath || task.dest;
         if (conflict(dest, id)) return json({ error: 'Папка занята другой загрузкой.' }, 409);
         if (dest !== task.dest) { task.stats.bytes = 0; task.dest = dest; }

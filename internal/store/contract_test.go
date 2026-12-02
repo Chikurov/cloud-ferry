@@ -27,6 +27,7 @@ func TestPruneJobsKeepsActiveJobsOverLimit(t *testing.T) {
 	active := []Job{
 		{ID: "running-old-key", Status: StatusRunning, IdempotencyKey: "expired-key-1", CreatedAt: now.Add(-25 * time.Hour)},
 		{ID: "queued", Status: StatusQueued, CreatedAt: now},
+		{ID: "stopping", Status: StatusStopping, CreatedAt: now},
 		{ID: "verifying", Status: StatusVerifying, CreatedAt: now},
 	}
 	for _, job := range active {

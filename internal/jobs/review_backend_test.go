@@ -94,10 +94,20 @@ func TestReviewResumeResetsStatusErrorGrace(t *testing.T) {
 	}
 	time.Sleep(30 * time.Millisecond)
 	manager.Poll(context.Background())
-	if stored, _ := st.Job(job.ID); stored.Status != store.StatusInterrupted {
-		t.Fatalf("status = %q after the grace period, want interrupted", stored.Status)
+	if stored, _ := st.Job(job.ID); stored.Status != store.StatusRunning {
+		t.Fatalf("status = %q after the grace period, want running while the stop is unconfirmed", stored.Status)
 	}
-	// Interrupting already drops the timer: the next attempt must not inherit it.
+	// A confirmed disappearance is required before interrupting.
+	delete(fake.errors, "job/status")
+	fake.errors["job/status"] = &rc.APIError{Method: "job/status", Status: http.StatusNotFound, Body: "job not found"}
+	fake.responses["job/list"] = map[string]any{"executeId": "", "jobids": []int{}}
+	for i := 0; i < maxStatusFailures; i++ {
+		manager.Poll(context.Background())
+	}
+	if stored, _ := st.Job(job.ID); stored.Status != store.StatusInterrupted {
+		t.Fatalf("status = %q after a confirmed disappearance, want interrupted", stored.Status)
+	}
+	// Finalising already drops the timer: the next attempt must not inherit it.
 	manager.mu.Lock()
 	_, pending := manager.statusErrorSince[job.ID]
 	manager.mu.Unlock()
@@ -161,7 +171,7 @@ func TestReviewStatusErrorStateClearedOnInterruptAndFinalize(t *testing.T) {
 			t.Fatalf("recover: %v", err)
 		}
 
-		if stored, _ := st.Job("j1"); stored.Status != store.StatusDone {
+		if stored := waitJobStatus(t, st, "j1", store.StatusDone); stored.Status != store.StatusDone {
 			t.Fatalf("status = %q, want done", stored.Status)
 		}
 		manager.mu.Lock()
@@ -227,8 +237,8 @@ func TestReviewTransferLimitForSmallFreeSpace(t *testing.T) {
 		ok   bool
 	}{
 		{"unknown free space", 0, "", false},
-		{"below one gibibyte", 512 << 20, "460M", true},
-		{"below one mebibyte", 2 << 20, "1M", true},
+		{"below one gibibyte", 512 << 20, "483183821B", true},
+		{"below one mebibyte", 2 << 20, "1887437B", true},
 		{"below one kibibyte", 500, "450B", true},
 	}
 	for _, tc := range cases {
@@ -247,7 +257,11 @@ func TestReviewCheckOnlyForFinishedJobsAndOnlyOnce(t *testing.T) {
 	manager, fake, st := newTestManager(t)
 	ctx := context.Background()
 
-	for _, status := range []string{store.StatusRunning, store.StatusQueued, store.StatusCanceled} {
+	fake.responses["operations/check"] = map[string]any{
+		"hashType": "md5", "match": []string{"ok"}, "differ": []string{"bad"},
+		"missingOnDst": []string{}, "error": []string{},
+	}
+	for _, status := range []string{store.StatusRunning, store.StatusQueued, store.StatusCanceled, store.StatusStopping, store.StatusVerifying} {
 		id := "job-" + status
 		if err := st.AddJob(store.Job{ID: id, Status: status, Source: "cf_a1:", Dest: "/downloads/a"}); err != nil {
 			t.Fatalf("add %s job: %v", status, err)

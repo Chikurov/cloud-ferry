@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"cloudferry/internal/disk"
 	"cloudferry/internal/store"
 )
 
@@ -133,18 +132,26 @@ func TestStopWhileLaunchInFlightStopsOrphanTransfer(t *testing.T) {
 	if stopErr != nil {
 		t.Fatalf("stop during launch: %v", stopErr)
 	}
+	// The orphan is stopped by its attempt group; the poll loop then confirms
+	// that no job of the group is left and cancels the record.
+	if !manager.Poll(context.Background()) {
+		t.Fatal("Poll reported an unreachable engine while it answered the stop")
+	}
 	stored, ok := st.Job(queued.ID)
 	if !ok {
 		t.Fatal("job disappeared")
 	}
-	if stored.Status != store.StatusCanceled || stored.RcloneJobID != 0 {
+	if stored.Status != store.StatusCanceled || stored.RcloneJobID != 0 || stored.LaunchUncertain {
 		t.Fatalf("stored job = %+v, want canceled without an engine id", stored)
 	}
 	if got := fake.count("sync/copy"); got != 1 {
 		t.Fatalf("sync/copy calls = %d, want 1", got)
 	}
-	if got := fake.count("job/stop"); got != 1 {
-		t.Fatalf("job/stop calls = %d, want the orphan engine job stopped", got)
+	if got := fake.count("job/stop"); got != 0 {
+		t.Fatalf("job/stop calls = %d: numeric ids must not be stopped", got)
+	}
+	if got := fake.count("job/stopgroup"); got == 0 {
+		t.Fatal("the orphan attempt group was not stopped")
 	}
 }
 
@@ -170,12 +177,10 @@ func TestStartKeepsExistingDestinationFiles(t *testing.T) {
 	}
 }
 
-// A resume continues the same download, so rclone must be allowed to update a
-// file that is already in the destination: a partly copied or changed file has
-// to be completed instead of being skipped. Keeping IgnoreExisting on the
-// resume path would silently drop those files and the job could still finish as
-// done. The flag belongs to a new start only.
-func TestIgnoreExistingAppliesOnlyToNewStart(t *testing.T) {
+// A resume may add missing files but must never replace a differing existing
+// one. Immutable makes rclone report such a file instead of overwriting it;
+// IgnoreExisting belongs to a new start only.
+func TestResumeIsImmutableAndStartIgnoresExisting(t *testing.T) {
 	manager, fake, st := newTestManager(t)
 	account := store.Account{ID: "a1", Name: "Яндекс", Remote: "cf_a1"}
 
@@ -204,9 +209,17 @@ func TestIgnoreExistingAppliesOnlyToNewStart(t *testing.T) {
 	if !ok {
 		t.Fatalf("_config missing from the resume request")
 	}
-	if got, present := resumeConfig["IgnoreExisting"]; present {
+	if got, ok := resumeConfig["IgnoreExisting"].(bool); !ok || !got {
+		t.Fatalf("resume IgnoreExisting = %#v, want true so existing files stay untouched", resumeConfig["IgnoreExisting"])
+	}
+	if got, present := resumeConfig["Immutable"]; present {
 		if enabled, ok := got.(bool); !ok || enabled {
-			t.Fatalf("resume IgnoreExisting = %#v, want the key absent or false", got)
+			t.Fatalf("resume Immutable = %#v, want the key absent", got)
+		}
+	}
+	if got, present := startConfig["Immutable"]; present {
+		if enabled, ok := got.(bool); !ok || enabled {
+			t.Fatalf("start Immutable = %#v, want the key absent or false", got)
 		}
 	}
 }
@@ -225,6 +238,8 @@ func TestLaunchConfigCarriesTransferLimit(t *testing.T) {
 	if err := st.AddJob(queued); err != nil {
 		t.Fatalf("add job: %v", err)
 	}
+	manager.diskUsage = func(string) (uint64, uint64, error) { return 1000, 1000, nil }
+	manager.deviceKey = func(string) (string, error) { return "vol-test", nil }
 
 	if err := manager.launchQueued(context.Background(), queued); err != nil {
 		t.Fatalf("launch queued job: %v", err)
@@ -235,15 +250,7 @@ func TestLaunchConfigCarriesTransferLimit(t *testing.T) {
 	if !ok {
 		t.Fatalf("_config missing from the launch request: %#v", call)
 	}
-	free, err := disk.Free(dest)
-	if err != nil {
-		t.Fatalf("free space of %s: %v", dest, err)
-	}
-	want, ok := transferLimitForFree(free)
-	if !ok {
-		t.Fatalf("transferLimitForFree(%d) reported no limit", free)
-	}
-	if got := config["MaxTransfer"]; got != want {
-		t.Fatalf("MaxTransfer = %v, want %q for %d free bytes", got, want, free)
+	if got := config["MaxTransfer"]; got != "900B" {
+		t.Fatalf("MaxTransfer = %v, want exact 900B for 1000 free bytes", got)
 	}
 }

@@ -517,8 +517,11 @@ func TestProbeReportsListingWarning(t *testing.T) {
 	}
 }
 
-func TestStopReturnsErrorWhenRcloneFails(t *testing.T) {
-	server, _, engine := newTestServer(t)
+// A stop that the engine cannot confirm is still accepted: the record stays
+// stopping and the poll loop settles it later. Answering 502 would tell the UI
+// the pause failed even though the request was recorded.
+func TestStopWithUnreachableEngineLeavesStopping(t *testing.T) {
+	server, st, engine := newTestServer(t)
 	_, created := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/accounts", map[string]any{
 		"name": "Яндекс", "provider": "yandex-token", "token": validTokenJSON,
 	})
@@ -527,14 +530,21 @@ func TestStopReturnsErrorWhenRcloneFails(t *testing.T) {
 		"accountId": accountID, "destPath": testDownload("/downloads/yandex"),
 	})
 	jobID, _ := job["id"].(string)
-	engine.errors = map[string]error{"job/stop": errors.New("rclone is down")}
+	engine.setError("job/stopgroup", errors.New("rclone is down"))
 
 	resp, body := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs/"+jobID+"/stop", nil)
-	if resp.StatusCode != http.StatusBadGateway {
-		t.Fatalf("status = %d, body = %v", resp.StatusCode, body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, body = %v, want 200", resp.StatusCode, body)
 	}
-	if warning, _ := body["error"].(string); warning == "" {
-		t.Fatalf("expected error, body = %v", body)
+	if body["status"] != store.StatusStopping {
+		t.Fatalf("status in answer = %v, want stopping", body["status"])
+	}
+	stored, _ := st.Job(jobID)
+	if stored.Status != store.StatusStopping {
+		t.Fatalf("stored status = %q, want stopping", stored.Status)
+	}
+	if got := engine.count("job/stop"); got != 0 {
+		t.Fatalf("numeric job/stop calls = %d, want 0", got)
 	}
 }
 

@@ -45,6 +45,17 @@ var ErrInvalidMode = errors.New("unknown transfer mode")
 // transfer.
 var ErrIdempotencyConflict = errors.New("idempotency key reused for a different request")
 
+// resumable reports whether a new attempt may be started for a paused result.
+// Partial is resumable because the destination check proved that files are
+// missing or differ; done is final and is never resumed.
+func resumable(status string) bool {
+	switch status {
+	case store.StatusFailed, store.StatusInterrupted, store.StatusCanceled, store.StatusPartial:
+		return true
+	}
+	return false
+}
+
 // ErrLaunchUncertain means an earlier attempt may still have an engine job:
 // sync/copy did not answer, so neither its job id nor its absence is known.
 // Starting another transfer would risk two writers in one destination, so the
@@ -109,6 +120,10 @@ type Source struct {
 	Paths    []string
 	Files    []string
 	Excluded []string
+	// ExpectedBytes is the source volume measured by preflight. It is stored
+	// with the job and caps MaxTransfer; zero means unknown. It is an estimate,
+	// not part of the selection, so idempotency comparison ignores it.
+	ExpectedBytes int64
 }
 
 // selectedPaths returns the cloud folders that need verification.
@@ -334,6 +349,10 @@ type Options struct {
 	// errors before it is treated as lost. Without it an engine that answers
 	// errors for ever would leave the job "running" in the UI indefinitely.
 	StatusErrorGrace time.Duration
+	// VerifyTimeout bounds the destination check that runs after a successful
+	// transfer. A check that cannot finish in time lands in partial: an
+	// unverified transfer must never be reported as done.
+	VerifyTimeout time.Duration
 }
 
 func (o Options) withDefaults() Options {
@@ -352,6 +371,9 @@ func (o Options) withDefaults() Options {
 	if o.StatusErrorGrace <= 0 {
 		o.StatusErrorGrace = 2 * time.Minute
 	}
+	if o.VerifyTimeout <= 0 {
+		o.VerifyTimeout = 2 * time.Hour
+	}
 	return o
 }
 
@@ -365,6 +387,18 @@ type Manager struct {
 	// checking holds the jobs whose check is running right now, so two clicks
 	// cannot start two expensive comparisons of the same tree.
 	checking map[string]struct{}
+	// verifying holds the jobs whose automatic destination check is running.
+	// It is separate from checking so a manual check cannot start while the
+	// automatic one is still comparing the same tree.
+	verifying map[string]struct{}
+
+	// spaceMu guards reservations and disk probes. It serializes the
+	// "measure free space, reserve a share" step so two launches on one disk
+	// cannot claim the same remaining bytes.
+	spaceMu      sync.Mutex
+	reservations map[string]map[string]spaceReservation
+	diskUsage    func(string) (uint64, uint64, error)
+	deviceKey    func(string) (string, error)
 
 	createMu     sync.Mutex
 	mu           sync.Mutex
@@ -385,7 +419,11 @@ func NewManager(st *store.Store, client Caller, opts Options) *Manager {
 		statusErrors:     map[string]int{},
 		statusErrorSince: map[string]time.Time{},
 		checking:         map[string]struct{}{},
+		verifying:        map[string]struct{}{},
 		launching:        map[string]struct{}{},
+		reservations:     map[string]map[string]spaceReservation{},
+		diskUsage:        disk.Usage,
+		deviceKey:        deviceKeyForPath,
 	}
 }
 
@@ -426,8 +464,12 @@ func (m *Manager) Recover() error {
 		// makes the record safe to retry. A store or engine failure on one
 		// record must not leave the rest of the history unreconciled.
 		if job.LaunchUncertain && job.RcloneJobID == 0 {
-			if err := m.stopGroup(ctx, job.Group); err != nil {
+			stopped, err := m.confirmAttemptStopped(ctx, job)
+			if err != nil || !stopped {
 				log.Printf("jobs: recover %s: cannot confirm the group is stopped: %v", job.ID, err)
+				if markErr := m.markLaunchUncertain(job.ID, job.Group); markErr != nil {
+					log.Printf("jobs: recover %s: mark launch uncertain: %v", job.ID, markErr)
+				}
 				if job.Status == store.StatusQueued {
 					m.markInterrupted(job, "Приложение перезапустилось во время запуска скачивания.")
 				}
@@ -438,16 +480,32 @@ func (m *Manager) Recover() error {
 				log.Printf("jobs: recover %s: clear launch uncertainty: %v", job.ID, err)
 				continue
 			}
+			// The group is confirmed stopped; its disk share is free even if
+			// the record is already terminal and no transition follows.
+			m.releaseSpace(job.ID, job.Group)
 			job.LaunchUncertain = false
 		}
 
 		switch job.Status {
+		case store.StatusStopping:
+			// A stop was requested before the restart. Recover drives it to a
+			// terminal state exactly like the poll loop; if the engine is not
+			// reachable yet the record stays stopping and Poll retries.
+			if !m.pollStopping(ctx, job) {
+				log.Printf("jobs: recover %s: stop is not confirmed yet", job.ID)
+			}
+		case store.StatusVerifying:
+			// The transfer finished before the restart but its destination was
+			// not compared yet. Start that check again; the job must not be
+			// reported done or partial without it.
+			m.startVerify(job)
 		case store.StatusQueued:
 			// A queued record from an older build carries no launch marker, so
 			// an engine job may exist even here. Stop the attempt group before
 			// declaring that nothing was launched.
 			if !groupStopped {
-				if err := m.stopGroup(ctx, job.Group); err != nil {
+				stopped, err := m.confirmAttemptStopped(ctx, job)
+				if err != nil || !stopped {
 					log.Printf("jobs: recover %s: cannot confirm no transfer was launched: %v", job.ID, err)
 					if markErr := m.markLaunchUncertain(job.ID, job.Group); markErr != nil {
 						log.Printf("jobs: recover %s: mark launch uncertain: %v", job.ID, markErr)
@@ -481,16 +539,22 @@ func (m *Manager) Recover() error {
 			}
 		}
 	}
+	m.restoreReservations()
 	return nil
 }
 
 // rcloneStatus is the subset of rclone's job/status the manager needs.
 type rcloneStatus struct {
-	Finished  bool            `json:"finished"`
-	Success   bool            `json:"success"`
-	Error     string          `json:"error"`
-	ExecuteID string          `json:"executeId"`
-	Output    json.RawMessage `json:"output"`
+	Finished  bool   `json:"finished"`
+	Success   bool   `json:"success"`
+	Error     string `json:"error"`
+	ExecuteID string `json:"executeId"`
+	// Group is the stats group the job was started with. rclone returns it
+	// from job/status even though older rc docs do not list it. The manager
+	// uses it as the authoritative attempt identity: numeric job ids are
+	// reused after an rclone restart, the group is not.
+	Group  string          `json:"group"`
+	Output json.RawMessage `json:"output"`
 }
 
 // payloadErrorCaller is implemented by rc clients that can call methods whose
@@ -513,25 +577,25 @@ func (m *Manager) statusOf(ctx context.Context, job store.Job) (rcloneStatus, er
 	if job.RcloneJobID == 0 {
 		return rcloneStatus{}, errNoRcloneJob
 	}
-	callCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-
-	var status rcloneStatus
-	// job/status reports a finished-but-failed transfer with success=false and
-	// a top-level "error" string. That error is the result of the transfer, not
-	// a failed rc call, so it must land in the status payload.
-	caller, ok := m.rc.(payloadErrorCaller)
-	if !ok {
-		err := m.rc.Call(callCtx, "job/status", map[string]any{"jobid": job.RcloneJobID}, &status)
-		return status, err
-	}
-	err := caller.CallWithPayloadError(callCtx, "job/status", map[string]any{"jobid": job.RcloneJobID}, &status)
-	return status, err
+	return m.statusOfID(ctx, job.RcloneJobID)
 }
 
 // sameTransfer reports whether an engine status answer belongs to job's own
-// transfer rather than to a reused job id from a restarted rclone.
+// transfer rather than to a reused job id from a restarted rclone. The unique
+// attempt group is the strongest identity and wins when both sides report it;
+// executeId is the fallback for older status payloads and state files. Empty
+// identity fields keep the historical permissive behaviour so records written
+// by older builds still reattach after an application restart.
 func sameTransfer(job store.Job, status rcloneStatus) bool {
+	if job.Group != "" && status.Group != "" {
+		if job.Group != status.Group {
+			return false
+		}
+		if job.ExecuteID != "" && status.ExecuteID != "" {
+			return job.ExecuteID == status.ExecuteID
+		}
+		return true
+	}
 	return job.ExecuteID == "" || status.ExecuteID == "" || status.ExecuteID == job.ExecuteID
 }
 
@@ -562,16 +626,17 @@ func (m *Manager) createSerialized(fn func() error) error {
 	return fn()
 }
 
-// activeDestConflict reports ErrConflict when another queued or running job
-// already writes into an overlapping tree. An attempt whose launch was never
-// confirmed also blocks the tree: its engine job may still be writing even
-// though the record looks terminal.
+// activeDestConflict reports ErrConflict when another queued, running,
+// stopping or verifying job already owns an overlapping tree. An attempt whose
+// launch was never confirmed also blocks the tree: its engine job may still be
+// writing even though the record looks terminal.
 func (m *Manager) activeDestConflict(dst string) error {
 	for _, existing := range m.store.Jobs() {
 		if !destOverlapsActive(dst, existing.Dest) {
 			continue
 		}
-		if existing.Status == store.StatusRunning || existing.Status == store.StatusQueued {
+		if existing.Status == store.StatusRunning || existing.Status == store.StatusQueued ||
+			existing.Status == store.StatusStopping || existing.Status == store.StatusVerifying {
 			return ErrConflict
 		}
 		if existing.LaunchUncertain {
@@ -709,6 +774,7 @@ func (m *Manager) StartIdempotent(ctx context.Context, account store.Account, sr
 		Source:          source,
 		Dest:            dstPath,
 		Mode:            mode,
+		ExpectedBytes:   src.ExpectedBytes,
 		Status:          store.StatusQueued,
 		Group:           newGroup(id),
 		CreatedAt:       time.Now().UTC(),
@@ -775,6 +841,24 @@ func (m *Manager) Resume(ctx context.Context, id string) (store.Job, error) {
 }
 
 // ResumeTo changes the destination only when a new copy attempt is claimed.
+// partialHasDifferences reports whether the last check found a file whose
+// destination copy differs from the source. IgnoreExisting cannot repair such
+// a file; resuming into the same folder would only repeat partial forever.
+func latestCheck(job store.Job) *store.CheckResult {
+	if job.Check == nil {
+		return job.AutoCheck
+	}
+	if job.AutoCheck == nil || !job.AutoCheck.CheckedAt.After(job.Check.CheckedAt) {
+		return job.Check
+	}
+	return job.AutoCheck
+}
+
+func partialHasDifferences(job store.Job) bool {
+	check := latestCheck(job)
+	return check != nil && check.Differ > 0
+}
+
 func (m *Manager) ResumeTo(ctx context.Context, id, destination string) (store.Job, error) {
 	if !m.claimCheck(id) {
 		return store.Job{}, ErrConflict
@@ -784,7 +868,7 @@ func (m *Manager) ResumeTo(ctx context.Context, id, destination string) (store.J
 	if !ok {
 		return store.Job{}, fmt.Errorf("job %s not found", id)
 	}
-	if job.Status != store.StatusFailed && job.Status != store.StatusInterrupted && job.Status != store.StatusCanceled {
+	if !resumable(job.Status) {
 		return store.Job{}, ErrConflict
 	}
 	// A folder or file may have disappeared while the job was paused. Verify
@@ -833,9 +917,15 @@ func (m *Manager) ResumeTo(ctx context.Context, id, destination string) (store.J
 	if destination != job.Dest && job.Mode == "sync" {
 		return store.Job{}, ErrConflict
 	}
+	if job.Status == store.StatusPartial && destination == job.Dest && partialHasDifferences(job) {
+		// A differing file cannot be fixed with IgnoreExisting. The UI routes
+		// this case to "Another folder"; direct API clients get a conflict
+		// instead of an endless partial loop.
+		return store.Job{}, ErrConflict
+	}
 	err = m.claimDest(destination, func() error {
 		if err := m.store.UpdateJob(id, func(j *store.Job) bool {
-			if j.Status != store.StatusFailed && j.Status != store.StatusInterrupted && j.Status != store.StatusCanceled {
+			if !resumable(j.Status) {
 				return false
 			}
 			if j.Group != job.Group {
@@ -861,19 +951,21 @@ func (m *Manager) ResumeTo(ctx context.Context, id, destination string) (store.J
 			j.Failures = nil
 			j.FailureCount = 0
 			j.Check = nil
+			j.AutoCheck = nil
+			j.Warning = ""
 			j.StartedAt = startedAt
 			j.FinishedAt = time.Time{}
-			// rclone starts a fresh counter for the resumed engine job, so the
-			// amount already transferred is remembered and added to the new
-			// numbers. The old bytes and totals stay visible until the first
-			// fresh poll arrives; only the live quantities are cleared.
-			j.BytesBase = j.Stats.Bytes
-			j.Stats = store.Stats{
-				Bytes:          j.Stats.Bytes,
-				TotalBytes:     j.Stats.TotalBytes,
-				Transfers:      j.Stats.Transfers,
-				TotalTransfers: j.Stats.TotalTransfers,
-			}
+			// The resumed attempt is a new engine job with its own counters.
+			// BytesBase stays zero: adding the previous attempt's bytes to the
+			// new job counts the same files twice (rclone may transfer or check
+			// them again). Progress describes the current attempt only; the
+			// separate Resumed flag keeps the UI wording correct.
+			j.BytesBase = 0
+			j.Resumed = true
+			// The full source total is not the remaining work in a non-empty
+			// destination; the next launch uses the volume budget.
+			j.ExpectedBytes = 0
+			j.Stats = store.Stats{}
 			return true
 		}); err != nil {
 			return err
@@ -889,10 +981,17 @@ func (m *Manager) ResumeTo(ctx context.Context, id, destination string) (store.J
 
 	job.Group = group
 	job.Dest = destination
+	// The stored source total may be much larger than what remains in a
+	// non-empty destination. Let this attempt use the volume budget instead of
+	// rejecting it on the full preflight total.
+	job.ExpectedBytes = 0
 	// A new attempt gets a fresh error grace period: a status error recorded
 	// before the pause must not interrupt the resumed transfer immediately.
 	m.resetStatusError(id)
-	// Resume must let rclone update existing files instead of skipping them.
+	// The paused attempt no longer writes, so its disk share is free before a
+	// new MaxTransfer is reserved for this attempt.
+	m.releaseAllSpace(id)
+	// Resume only adds missing files; existing files are never replaced.
 	if err := m.resumeQueued(ctx, job); err != nil {
 		switch {
 		case errors.Is(err, errJobNotQueued):
@@ -911,27 +1010,29 @@ func (m *Manager) ResumeTo(ctx context.Context, id, destination string) (store.J
 // launchQueued starts the engine job for a new download: files that already
 // exist in the destination stay untouched.
 func (m *Manager) launchQueued(ctx context.Context, job store.Job) error {
-	return m.launchQueuedWith(ctx, job, true)
+	return m.launchQueuedWith(ctx, job, true, false)
 }
 
-// resumeQueued starts the engine job of a resumed attempt. Unlike a new
-// download it must not skip existing destination files: a file that was only
-// partly copied or changed has to be updated by rclone, otherwise the resume
-// would silently drop the difference and could still finish as done.
+// resumeQueued starts the engine job of a resumed attempt. Existing
+// destination files are kept: the copy must add missing files, never replace a
+// differing or partially written one. The post-transfer check turns skipped
+// differences into partial, so the user sees a conflict instead of a silent
+// overwrite or a false done.
 func (m *Manager) resumeQueued(ctx context.Context, job store.Job) error {
-	return m.launchQueuedWith(ctx, job, false)
+	return m.launchQueuedWith(ctx, job, true, false)
 }
 
 // launchQueuedWith starts the engine job for a record that is still queued.
-// ignoreExisting is only set for a new download, never for a resume. Stop can
-// cancel the record between its creation and the engine call, and a canceled
-// download must not transfer anything: the status is re-read under createMu
-// right before launching. The attempt is marked launch-uncertain before the
+// ignoreExisting keeps any file already in the destination untouched; resume
+// uses it to add missing files without replacing a differing or partial one.
+// Stop can cancel the record between its creation and the engine call, and a
+// canceled download must not transfer anything: the status is re-read under
+// createMu right before launching. The attempt is marked launch-uncertain before the
 // engine call, so a crash or a lost answer can never look like "no transfer was
 // started". A stop that lands while the engine call is already in flight is
 // caught by markRunning, which stops the fresh engine job instead of attaching
 // it to the canceled record.
-func (m *Manager) launchQueuedWith(ctx context.Context, job store.Job, ignoreExisting bool) error {
+func (m *Manager) launchQueuedWith(ctx context.Context, job store.Job, ignoreExisting, immutable bool) error {
 	ready := false
 	if err := m.createSerialized(func() error {
 		current, ok := m.store.Job(job.ID)
@@ -966,13 +1067,14 @@ func (m *Manager) launchQueuedWith(ctx context.Context, job store.Job, ignoreExi
 
 	defer m.endLaunch(job.ID)
 
-	rcloneJobID, executeID, err := m.launch(ctx, job, ignoreExisting)
+	rcloneJobID, executeID, err := m.launch(ctx, job, ignoreExisting, immutable)
 	if err != nil {
 		// The answer may have been lost after rclone accepted the call, so the
-		// engine job may be running. Stop every job of this attempt; only a
-		// confirmed stop lets the record look failed and a retry start again.
-		confirmed := m.stopGroupAttempt(ctx, job.Group) == nil
-		if confirmed {
+		// engine job may be running. A successful stopgroup call is not enough:
+		// the job may still be draining. Only a confirmed missing/finished
+		// attempt lets the record look failed and a retry start again.
+		stopped, stopErr := m.confirmAttemptStopped(ctx, job)
+		if stopErr == nil && stopped {
 			// markFailed clears the marker itself when it can persist the
 			// failure. If the record was already terminal (Stop won), the
 			// helper below drops the marker; if the store refuses the write,
@@ -986,12 +1088,12 @@ func (m *Manager) launchQueuedWith(ctx context.Context, job store.Job, ignoreExi
 	}
 	if err := m.markRunning(job.ID, job.Group, rcloneJobID, executeID); err != nil {
 		// The fresh engine job is not attached to the record: Stop canceled it,
-		// or the store refused the write. Stop the orphan so two transfers do
-		// not write into the same folder, then settle the record. Leaving it
-		// queued would make an idempotent retry replay a download that can
-		// never run.
-		stopErr := m.stopRclone(context.Background(), rcloneJobID)
-		m.abandonLaunchWindow(job.ID, job.Group, fmt.Errorf("%w: %w", errLaunchWindowLost, err), stopErr == nil)
+		// or the store refused the write. Stop every job of the attempt group
+		// (not the numeric id, which may already be reused), then settle the
+		// record. Leaving it queued would make an idempotent retry replay a
+		// download that can never run.
+		stopped, stopErr := m.confirmAttemptStopped(context.WithoutCancel(ctx), job)
+		m.abandonLaunchWindow(job.ID, job.Group, fmt.Errorf("%w: %w", errLaunchWindowLost, err), stopErr == nil && stopped)
 		return fmt.Errorf("%w: %w", errLaunchWindowLost, err)
 	}
 	return nil
@@ -1016,6 +1118,7 @@ func (m *Manager) abandonLaunchWindow(id, group string, cause error, stopped boo
 // already terminal. A queued or running record keeps the marker: its engine
 // may still be alive and a retry must not treat it as replayable.
 func (m *Manager) clearLaunchUncertainIfTerminal(id, group string) {
+	cleared := false
 	if err := m.store.UpdateJob(id, func(j *store.Job) bool {
 		if j.Group != group || !j.LaunchUncertain {
 			return false
@@ -1024,77 +1127,114 @@ func (m *Manager) clearLaunchUncertainIfTerminal(id, group string) {
 			return false
 		}
 		j.LaunchUncertain = false
+		cleared = true
 		return true
 	}); err != nil {
 		log.Printf("jobs: clear launch uncertainty for %s: %v", id, err)
 	}
+	if cleared {
+		// The caller cleared the marker only after a confirmed stop, so the
+		// attempt cannot still be writing.
+		m.releaseSpace(id, group)
+	}
 }
 
-// Stop cancels a job. It only affects a transfer that is queued or running and
-// never rewrites a finished result.
+// Stop asks the engine to stop an attempt and moves the record to stopping.
+// The record does not become canceled until the stop is confirmed: a numeric
+// rclone job id is not safe after a restart (ids are reused), so the stop goes
+// through the unique attempt group and the status answer is checked for that
+// group/executeId. A running stop is confirmed by Poll or Recover later.
 func (m *Manager) Stop(ctx context.Context, id string) (string, error) {
 	job, ok := m.store.Job(id)
 	if !ok {
 		return "", fmt.Errorf("job %s not found", id)
 	}
+	if job.Status == store.StatusStopping {
+		// A repeated stop is harmless and must not reopen a terminal result.
+		return "", nil
+	}
 	if job.Status != store.StatusRunning && job.Status != store.StatusQueued {
 		return "", ErrConflict
 	}
 
-	if job.Status == store.StatusRunning && job.RcloneJobID > 0 {
-		callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		err := m.rc.Call(callCtx, "job/stop", map[string]any{"jobid": job.RcloneJobID}, nil)
-		cancel()
-		if err != nil && !isMissingJob(err) {
-			return "", fmt.Errorf("confirm stop: %w", err)
-		}
-		// rclone 1.76 answers job/stop with success even for a job that already
-		// finished, and Poll may have finalised it meanwhile. A successful
-		// completion keeps "done". A finished-with-error answer here is the
-		// engine reacting to our stop (often "context canceled"): for the user
-		// this is a cancellation, not a failed transfer.
-		if status, statusErr := m.statusOf(ctx, job); statusErr == nil && sameTransfer(job, status) && status.Finished && status.Success {
-			m.finalize(job, status)
-			return "", nil
-		}
-	}
-
-	stopped := false
+	// Enter stopping before asking the engine: a concurrent launch checks the
+	// status under createMu, so it either has not started (and will not) or
+	// its launch marker is already visible. The callback reads the live record
+	// to close that race.
+	launching := false
+	moved := false
 	err := m.store.UpdateJob(id, func(j *store.Job) bool {
 		if j.Group != job.Group || j.Status != job.Status || j.RcloneJobID != job.RcloneJobID {
 			return false
 		}
-		j.Status = store.StatusCanceled
+		if j.Status != store.StatusRunning && j.Status != store.StatusQueued {
+			return false
+		}
+		launching = j.LaunchUncertain || m.isLaunching(j.ID)
+		j.Status = store.StatusStopping
 		j.Error = ""
 		j.ErrorTitle = ""
 		j.ErrorAdvice = ""
 		j.ErrorDetail = ""
-		j.FinishedAt = time.Now().UTC()
-		stopped = true
+		j.FinishedAt = time.Time{}
+		moved = true
 		return true
 	})
 	if err != nil {
 		return "", err
 	}
-	if stopped {
-		m.resetStatusError(id)
-		return "", nil
+	if !moved {
+		// Another path may have finished the attempt (a finalize or an earlier
+		// stop). A terminal result or an already stopping record satisfies the
+		// user's request; a different, newer attempt is a real conflict.
+		current, ok := m.store.Job(id)
+		if ok && current.Group == job.Group {
+			switch current.Status {
+			case store.StatusStopping, store.StatusDone, store.StatusPartial,
+				store.StatusFailed, store.StatusCanceled, store.StatusInterrupted:
+				return "", nil
+			}
+		}
+		return "", ErrConflict
 	}
-	// The record changed while job/stop was in flight. If the attempt we
-	// stopped is terminal now, the user's stop is satisfied (a finalize won
-	// the race); only a different, newer attempt is a real conflict.
-	current, ok := m.store.Job(id)
-	if ok && current.Group == job.Group {
-		switch current.Status {
-		case store.StatusDone, store.StatusFailed, store.StatusCanceled, store.StatusInterrupted:
-			m.resetStatusError(id)
+	m.resetStatusError(id)
+
+	if job.Group != "" {
+		if stopErr := m.stopGroup(ctx, job.Group); stopErr != nil {
+			// The engine may still be writing. Keep stopping and let the poll
+			// loop confirm later instead of reporting a false cancellation.
+			log.Printf("jobs: stop %s: cannot confirm the stop yet: %v", id, stopErr)
 			return "", nil
 		}
 	}
-	return "", ErrConflict
+	if launching {
+		// sync/copy is in flight; its owner stops the fresh engine job after
+		// losing the markRunning race, then the poll loop settles the record.
+		return "", nil
+	}
+
+	status, found, findErr := m.findAttempt(ctx, job)
+	if findErr != nil {
+		log.Printf("jobs: stop %s: cannot confirm the transfer is gone: %v", id, findErr)
+		return "", nil
+	}
+	if !found {
+		m.markCanceled(job, "")
+		return "", nil
+	}
+	if !status.Finished {
+		// The engine accepted the stop but the transfer has not stopped yet.
+		return "", nil
+	}
+	if status.Success {
+		m.finalize(job, status)
+		return "", nil
+	}
+	m.markCanceled(job, status.Error)
+	return "", nil
 }
 
-func (m *Manager) launch(ctx context.Context, job store.Job, ignoreExisting bool) (int64, string, error) {
+func (m *Manager) launch(ctx context.Context, job store.Job, ignoreExisting, immutable bool) (int64, string, error) {
 	// Always copy, including a job stored earlier as sync. sync/sync would
 	// delete destination files that are not in the cloud selection.
 	method := "sync/copy"
@@ -1107,20 +1247,24 @@ func (m *Manager) launch(ctx context.Context, job store.Job, ignoreExisting bool
 	if ignoreExisting {
 		// A new download must keep files that already exist in the destination:
 		// copy would otherwise overwrite an existing file whose content changed,
-		// so skip every destination file that already exists. A resume leaves
-		// this off, so rclone updates a partly copied or changed file and the
-		// restart actually downloads the difference instead of skipping it.
+		// so skip every destination file that already exists.
 		config["IgnoreExisting"] = true
 	}
-	// Leave a tenth of the destination free: rclone stops gracefully when the
-	// limit is reached instead of failing every remaining file with ENOSPC.
-	if free, err := disk.Free(job.Dest); err == nil {
-		if free == 0 {
-			return 0, "", errors.New("нет свободного места в папке назначения")
-		}
-		limit, _ := transferLimitForFree(free)
-		config["MaxTransfer"] = limit
+	if immutable {
+		// Kept for API compatibility with a potential future conflict mode.
+		// Current resume uses IgnoreExisting instead: Immutable turns a
+		// differing file into a fatal error and makes retry a dead end.
+		config["Immutable"] = true
 	}
+	// Leave a tenth of the destination free and keep a per-volume reservation:
+	// rclone stops gracefully when the limit is reached instead of failing
+	// every remaining file with ENOSPC, and two jobs cannot claim the same
+	// remaining bytes. A failed measurement fails the launch closed.
+	limit, err := m.reserveForLaunch(job)
+	if err != nil {
+		return 0, "", err
+	}
+	config["MaxTransfer"] = limit
 
 	req := map[string]any{
 		"dstFs":              job.Dest,
@@ -1144,6 +1288,8 @@ func (m *Manager) launch(ctx context.Context, job store.Job, ignoreExisting bool
 	callCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	if err := m.rc.Call(callCtx, method, req, &out); err != nil {
+		// The answer may have been lost after rclone accepted the call. The
+		// reservation stays until the attempt group is confirmed stopped.
 		return 0, "", err
 	}
 	if out.JobID == 0 {
@@ -1191,6 +1337,7 @@ func (m *Manager) markFailedWithUncertainty(id, group string, cause error, uncer
 	m.resetStatusError(id)
 	raw := cause.Error()
 	log.Printf("jobs: job %s failed to start (uncertain=%v): %s", id, uncertain, raw)
+	updated := false
 	if err := m.store.UpdateJob(id, func(j *store.Job) bool {
 		// A user's stop or an already finished result must not be rewritten by
 		// a late launch error.
@@ -1221,30 +1368,60 @@ func (m *Manager) markFailedWithUncertainty(id, group string, cause error, uncer
 		}
 		j.ErrorDetail = raw
 		j.FinishedAt = time.Now().UTC()
+		updated = true
 		return true
 	}); err != nil {
 		log.Printf("jobs: mark %s failed: %v", id, err)
 	}
+	if updated && !uncertain {
+		// A confirmed stopped launch cannot write: its share is free again.
+		m.releaseSpace(id, group)
+	}
 }
 
-// stopRclone asks rclone to stop one engine job. A missing job already counts
-// as stopped, so the caller can treat nil as confirmation.
-func (m *Manager) stopRclone(ctx context.Context, jobID int64) error {
-	if jobID == 0 {
-		return nil
+// errNoAttemptGroup means a legacy record has no attempt group, so the app
+// cannot safely address its engine job: numeric ids are reused after a
+// restart. The caller keeps the job running rather than risking a foreign job.
+var errNoAttemptGroup = errors.New("attempt has no group")
+
+// stopAttemptGroup stops every engine job of the record's attempt. It never
+// uses the numeric job id: after an rclone restart that id may name a foreign
+// job, while the unique attempt group cannot.
+func (m *Manager) stopAttemptGroup(ctx context.Context, job store.Job) error {
+	if job.Group == "" {
+		return errNoAttemptGroup
 	}
-	callCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	err := m.rc.Call(callCtx, "job/stop", map[string]any{"jobid": jobID}, nil)
-	if err != nil && !isMissingJob(err) {
-		return err
+	return m.stopGroup(ctx, job.Group)
+}
+
+// confirmAttemptStopped stops the attempt group and verifies that no live job
+// of it remains. job/stopgroup only asks the engine to stop: it returns before
+// the transfer has necessarily finished. Never release the destination or its
+// space budget on the stop call alone.
+func (m *Manager) confirmAttemptStopped(ctx context.Context, job store.Job) (bool, error) {
+	// A request cancellation must not abort the confirmation after the stop
+	// request was already accepted: the destination stays blocked otherwise.
+	ctx = context.WithoutCancel(ctx)
+	if err := m.stopAttemptGroup(ctx, job); err != nil {
+		return false, err
 	}
-	return nil
+	status, found, err := m.findAttempt(ctx, job)
+	if err != nil {
+		return false, err
+	}
+	if !found {
+		return true, nil
+	}
+	if status.Finished {
+		return true, nil
+	}
+	return false, nil
 }
 
 // stopGroup asks rclone to stop every running job of one attempt. rclone
-// answers success when the group has no running jobs, so a nil error is the
-// confirmation the caller needs before allowing a retry.
+// answers success when the stop request was accepted; it does not prove that
+// the transfer has finished. Use confirmAttemptStopped before releasing a
+// destination or a space reservation.
 func (m *Manager) stopGroup(ctx context.Context, group string) error {
 	if group == "" {
 		return nil
@@ -1290,20 +1467,28 @@ func (m *Manager) markLaunchUncertain(id, group string) error {
 // the marker. Only a confirmed stop resolves the record; a transport or engine
 // error leaves it blocked.
 func (m *Manager) resolveLaunchUncertain(ctx context.Context, job store.Job) (bool, error) {
-	if err := m.stopGroup(ctx, job.Group); err != nil {
+	stopped, err := m.confirmAttemptStopped(ctx, job)
+	if err != nil {
 		return false, err
 	}
+	if !stopped {
+		return false, nil
+	}
 	cleared, err := m.clearLaunchUncertain(job.ID, job.Group)
-	if err != nil || cleared {
-		return cleared, err
+	if err != nil {
+		return false, err
 	}
 	// Another path (for example a concurrent Recover) may already have cleared
 	// the marker for the same attempt; that is not a conflict.
-	current, ok := m.store.Job(job.ID)
-	if ok && current.Group == job.Group && !current.LaunchUncertain {
-		return true, nil
+	if !cleared {
+		current, ok := m.store.Job(job.ID)
+		if !ok || current.Group != job.Group || current.LaunchUncertain {
+			return false, nil
+		}
 	}
-	return false, nil
+	// The attempt group is confirmed stopped, so its disk share is free.
+	m.releaseSpace(job.ID, job.Group)
+	return true, nil
 }
 
 // Poll refreshes every running job once. It reports whether rclone answered
@@ -1312,6 +1497,18 @@ func (m *Manager) resolveLaunchUncertain(ctx context.Context, job store.Job) (bo
 func (m *Manager) Poll(ctx context.Context) bool {
 	reachable := true
 	for _, job := range m.store.Jobs() {
+		if job.Status == store.StatusStopping {
+			if !m.pollStopping(ctx, job) {
+				reachable = false
+			}
+			continue
+		}
+		if job.Status == store.StatusVerifying {
+			// The automatic destination check is asynchronous; Poll only
+			// restarts it if the process restarted or a goroutine was lost.
+			m.startVerify(job)
+			continue
+		}
 		if job.Status == store.StatusQueued && job.LaunchUncertain && !m.isLaunching(job.ID) {
 			// An abandoned launch window could not be settled earlier (for
 			// example the store refused the write). Keep trying instead of
@@ -1335,7 +1532,8 @@ func (m *Manager) Poll(ctx context.Context) bool {
 // window was lost, then settles it as failed. A failed stop keeps the record
 // queued+uncertain and blocks the destination until a later poll succeeds.
 func (m *Manager) settleAbandonedLaunch(ctx context.Context, job store.Job) bool {
-	if err := m.stopGroup(ctx, job.Group); err != nil {
+	stopped, err := m.confirmAttemptStopped(ctx, job)
+	if err != nil || !stopped {
 		log.Printf("jobs: poll %s: cannot confirm the abandoned launch is stopped: %v", job.ID, err)
 		return false
 	}
@@ -1411,7 +1609,8 @@ func (m *Manager) pollOne(ctx context.Context, job store.Job) bool {
 			// so a single failure is not a lost transfer; a later poll will tell.
 			log.Printf("jobs: poll %s: rclone answered with %v", job.ID, err)
 			if m.statusErrorLongEnough(job.ID) {
-				if stopErr := m.stopRclone(ctx, job.RcloneJobID); stopErr != nil {
+				stopped, stopErr := m.confirmAttemptStopped(ctx, job)
+				if stopErr != nil || !stopped {
 					// The engine may still be transferring. Declaring the job
 					// interrupted would allow a second writer into its tree, so
 					// keep it running until a stop is confirmed.
@@ -1427,7 +1626,8 @@ func (m *Manager) pollOne(ctx context.Context, job store.Job) bool {
 			// Stop the engine job before marking the record interrupted: if it
 			// is still transferring, a later resume would start a second copy
 			// into the same tree.
-			if stopErr := m.stopRclone(ctx, job.RcloneJobID); stopErr != nil {
+			stopped, stopErr := m.confirmAttemptStopped(ctx, job)
+			if stopErr != nil || !stopped {
 				log.Printf("jobs: poll %s: lost engine job and stop failed: %v", job.ID, stopErr)
 				return reachable
 			}
@@ -1449,7 +1649,7 @@ func (m *Manager) pollOne(ctx context.Context, job store.Job) bool {
 	return true
 }
 
-// interruptAfterConfirmedStop settles an attempt after job/stop succeeded.
+// interruptAfterConfirmedStop settles an attempt after job/stopgroup succeeded.
 // rclone answers success for a job that already finished, so the status is
 // re-read: a completed transfer keeps its real result instead of becoming
 // interrupted or canceled.
@@ -1461,9 +1661,10 @@ func (m *Manager) interruptAfterConfirmedStop(ctx context.Context, job store.Job
 	m.markInterrupted(job, reason)
 }
 
-// finalize writes the terminal state of a job from the engine status answer.
-// Poll and Recover share it, so a transfer that finished while the app was down
-// lands in the same state as one that finished while it was running.
+// finalize records the result of a finished engine job. A failed transfer is
+// terminal at once. A successful one first becomes verifying: the destination
+// must be compared with the source before done/partial is written, otherwise a
+// skipped existing file could look like a complete download.
 func (m *Manager) finalize(job store.Job, status rcloneStatus) {
 	var report struct {
 		Error []string `json:"error"`
@@ -1482,10 +1683,15 @@ func (m *Manager) finalize(job store.Job, status rcloneStatus) {
 		log.Printf("jobs: job %s failed: %s", job.ID, raw)
 	}
 
+	verify := false
+	updated := false
 	if err := m.store.UpdateJob(job.ID, func(j *store.Job) bool {
 		// The attempt must still be the one the status belongs to: a stale
-		// poll after Stop→Resume must not finalise the new attempt.
-		if j.Status != store.StatusRunning || j.Group != job.Group || j.RcloneJobID != job.RcloneJobID {
+		// poll after Stop→Resume must not finalise the new attempt. Stop moves
+		// a live record to stopping, so a completed transfer may finalise from
+		// either state.
+		if (j.Status != store.StatusRunning && j.Status != store.StatusStopping) ||
+			j.Group != job.Group || j.RcloneJobID != job.RcloneJobID {
 			return false
 		}
 		j.FailureCount = len(report.Error)
@@ -1494,9 +1700,9 @@ func (m *Manager) finalize(job store.Job, status rcloneStatus) {
 		} else {
 			j.Failures = append([]string(nil), report.Error...)
 		}
-		j.FinishedAt = time.Now().UTC()
 		if raw != "" {
 			j.Status = store.StatusFailed
+			j.FinishedAt = time.Now().UTC()
 			// Only a short, user-facing phrase is stored for the API. The
 			// technical rclone text goes to ErrorDetail (not serialised) and to
 			// the log above.
@@ -1508,16 +1714,43 @@ func (m *Manager) finalize(job store.Job, status rcloneStatus) {
 			j.ErrorTitle = explanation.Title
 			j.ErrorAdvice = explanation.Advice
 			j.ErrorDetail = raw
+			// MaxTransfer is a hard cutoff. It means the transfer needs more
+			// space than this attempt reserved, not that a file is corrupt;
+			// report partial so the user can free space or choose a folder.
+			if strings.Contains(strings.ToLower(raw), "max transfer") || strings.Contains(strings.ToLower(raw), "max-transfer") {
+				j.Status = store.StatusPartial
+				j.Error = "Не хватило лимита свободного места"
+				j.ErrorTitle = j.Error
+				j.ErrorAdvice = "Освободите место или выберите другую папку и повторите."
+			}
+			updated = true
 			return true
 		}
-		j.Status = store.StatusDone
+		j.Status = store.StatusVerifying
+		j.Error = ""
+		j.ErrorTitle = ""
+		j.ErrorAdvice = ""
 		j.ErrorDetail = ""
+		verify = true
+		updated = true
 		return true
 	}); err != nil {
 		log.Printf("jobs: save final state for %s: %v", job.ID, err)
+		return
 	}
-	// The job will not be polled again: do not keep its grace state around.
+	if !updated {
+		// A stale status answer lost the CAS; do not release the new attempt's
+		// reservation through the old group.
+		return
+	}
+	// The transfer stopped writing: the disk budget is free even while the
+	// destination check is still running.
+	m.releaseSpace(job.ID, job.Group)
+	// The job will not be polled as running again: do not keep its grace state.
 	m.resetStatusError(job.ID)
+	if verify {
+		m.startVerify(job)
+	}
 }
 
 func (m *Manager) bumpStatusError(id string) int {
@@ -1578,6 +1811,7 @@ func (m *Manager) statusErrorLongEnough(id string) bool {
 // from scratch instead of inheriting the previous run's accumulated errors.
 func (m *Manager) markInterrupted(job store.Job, reason string) {
 	m.resetStatusError(job.ID)
+	updated := false
 	if err := m.store.UpdateJob(job.ID, func(j *store.Job) bool {
 		if j.Group != job.Group || j.Status != job.Status || j.RcloneJobID != job.RcloneJobID {
 			return false
@@ -1596,9 +1830,13 @@ func (m *Manager) markInterrupted(job store.Job, reason string) {
 		j.ErrorAdvice = "Нажмите «Продолжить» — скачанные файлы не будут скачаны снова."
 		j.ErrorDetail = ""
 		j.FinishedAt = time.Now().UTC()
+		updated = true
 		return true
 	}); err != nil {
 		log.Printf("jobs: mark %s interrupted: %v", job.ID, err)
+	}
+	if updated {
+		m.releaseSpace(job.ID, job.Group)
 	}
 }
 
@@ -1617,97 +1855,46 @@ func (m *Manager) Check(ctx context.Context, id string) (store.CheckResult, erro
 		return store.CheckResult{}, fmt.Errorf("job %s not found", id)
 	}
 	switch job.Status {
-	case store.StatusDone, store.StatusFailed, store.StatusInterrupted:
+	case store.StatusDone, store.StatusPartial, store.StatusFailed, store.StatusInterrupted:
 	default:
+		return store.CheckResult{}, ErrConflict
+	}
+	if job.LaunchUncertain {
+		// An unconfirmed launch may still be writing. Comparing a moving tree
+		// would produce a misleading result.
 		return store.CheckResult{}, ErrConflict
 	}
 	if job.Check != nil {
 		return store.CheckResult{}, ErrConflict
 	}
 
-	req := map[string]any{
-		"dstFs":        job.Dest,
-		"oneWay":       true,
-		"missingOnDst": true,
-		"differ":       true,
-		"error":        true,
-	}
-	srcFs, filter := SourceFS(remoteOf(job.Source), sourceForJob(job))
-	req["srcFs"] = srcFs
-	if filter != nil {
-		req["_filter"] = filter
-	}
-	var out struct {
-		HashType     string   `json:"hashType"`
-		Match        []string `json:"match"`
-		MissingOnDst []string `json:"missingOnDst"`
-		Differ       []string `json:"differ"`
-		Error        []string `json:"error"`
-	}
 	callCtx, cancel := context.WithTimeout(ctx, 2*time.Hour)
 	defer cancel()
-
-	hashType := ""
-	matched, differ, missingOnDst, broken := 0, 0, 0, 0
-	if streamer, ok := m.rc.(streamCaller); ok {
-		// Ask for the match list, but count it while rclone streams it. A
-		// buffered answer for a large job would exceed rc's 32 MiB limit and
-		// could not be stored anyway; only the counts reach the job record.
-		req["match"] = true
-		err := streamer.StreamCall(callCtx, "operations/check", req, func(key string, dec *json.Decoder) error {
-			switch key {
-			case "hashType":
-				return dec.Decode(&hashType)
-			case "match", "differ", "missingOnDst", "error":
-				n, err := countJSONStrings(dec)
-				if err != nil {
-					return err
-				}
-				switch key {
-				case "match":
-					matched = n
-				case "differ":
-					differ = n
-				case "missingOnDst":
-					missingOnDst = n
-				case "error":
-					broken = n
-				}
-				return nil
-			default:
-				// success/status/combined/... are not needed here.
-				return skipJSONValue(dec)
-			}
-		})
-		if err != nil {
-			return store.CheckResult{}, err
-		}
-	} else {
-		// A caller without streaming support cannot count a huge list without
-		// buffering it, so it keeps the old request shape (no match list).
-		if err := m.rc.Call(callCtx, "operations/check", req, &out); err != nil {
-			return store.CheckResult{}, err
-		}
-		hashType = out.HashType
-		matched = len(out.Match)
-		differ = len(out.Differ)
-		missingOnDst = len(out.MissingOnDst)
-		broken = len(out.Error)
+	result, err := m.checkDestination(callCtx, job, true, false)
+	if err != nil {
+		return store.CheckResult{}, err
 	}
-
-	if hashType == "" || hashType == "none" {
-		hashType = "size"
-	}
-	result := store.CheckResult{
-		HashType:     hashType,
-		Matched:      matched,
-		Differ:       differ,
-		MissingOnDst: missingOnDst,
-		Broken:       broken,
-		CheckedAt:    time.Now().UTC(),
-	}
+	differences := result.MissingOnDst + result.Differ + result.Broken
 	if err := m.store.UpdateJob(id, func(j *store.Job) bool {
 		j.Check = &result
+		// A manual check can prove that an earlier partial result was only a
+		// transient verification failure. It can also reveal a difference in a
+		// job previously marked done; never keep a silent done in that case.
+		if j.Status == store.StatusPartial && differences == 0 && result.HashType != "none" {
+			j.Status = store.StatusDone
+			j.Warning = ""
+			j.Error = ""
+			j.ErrorTitle = ""
+			j.ErrorAdvice = ""
+			j.ErrorDetail = ""
+			j.FinishedAt = time.Now().UTC()
+		} else if j.Status == store.StatusDone && differences > 0 {
+			j.Status = store.StatusPartial
+			j.Warning = ""
+			j.Error = "Скачались не все файлы"
+			j.ErrorTitle = j.Error
+			j.ErrorAdvice = "Повторите: недостающие файлы будут скачаны, существующие — не перезаписаны."
+		}
 		return true
 	}); err != nil {
 		return store.CheckResult{}, err
@@ -1823,17 +2010,8 @@ func transferLimitForFree(free uint64) (string, bool) {
 	if free == 0 {
 		return "", false
 	}
-	limit := disk.TransferLimit(free)
-	switch {
-	case limit >= 1<<30:
-		return fmt.Sprintf("%dG", limit/(1<<30)), true
-	case limit >= 1<<20:
-		return fmt.Sprintf("%dM", limit/(1<<20)), true
-	case limit >= 1<<10:
-		return fmt.Sprintf("%dK", limit/(1<<10)), true
-	default:
-		return fmt.Sprintf("%dB", limit), true
-	}
+	limit, _, ok := sizeLimit(disk.TransferLimit(free))
+	return limit, ok
 }
 
 func newGroup(id string) string {

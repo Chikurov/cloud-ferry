@@ -5,18 +5,20 @@ const $$ = (selector) => Array.from(document.querySelectorAll(selector));
 
 /* --- vocabulary ----------------------------------------------------------- */
 
-/* Job statuses: five labels, no synonyms. */
+/* Job statuses: one label per state, no synonyms. */
 const JOB_STATUS = {
   queued: ['В очереди', 'status-pill--queued'],
   running: ['Идёт скачивание', 'status-pill--running'],
+  stopping: ['Останавливаем…', 'status-pill--running'],
   verifying: ['Проверяем файлы', 'status-pill--running'],
   done: ['Готово', 'status-pill--ok'],
+  partial: ['Завершено с пропусками', 'status-pill--paused'],
   failed: ['Не удалось', 'status-pill--failed'],
   interrupted: ['Пауза', 'status-pill--paused'],
   canceled: ['Пауза', 'status-pill--paused'],
 };
-const ACTIVE_STATUSES = ['running', 'verifying', 'queued'];
-const PAUSED_STATUSES = ['failed', 'interrupted', 'canceled'];
+const ACTIVE_STATUSES = ['running', 'stopping', 'verifying', 'queued'];
+const PAUSED_STATUSES = ['failed', 'interrupted', 'canceled', 'partial'];
 const KNOWN_JOB_STATUSES = new Set(Object.keys(JOB_STATUS));
 
 /* One icon set: 24 grid, stroke 1.6, round caps, currentColor. */
@@ -467,6 +469,7 @@ const ERROR_TEXT = {
   conflict: 'Действие сейчас невозможно. Завершите текущую операцию и повторите.',
   rateLimit: 'Слишком много запросов, повторите позже.',
   server: 'Сервис недоступен. Повторите позже.',
+  noSpace: 'В папке назначения не хватает свободного места. Освободите место или выберите другую папку.',
   notFound: 'Не найдено. Возможно, данные уже изменились.',
   generic: 'Не удалось выполнить запрос. Попробуйте ещё раз.',
 };
@@ -513,6 +516,8 @@ function friendlyError(error) {
   if ((status === 401 || status === 403) && localFolderRequest(error) && message) return message;
   if (status === 401 || status === 403) return ERROR_TEXT.auth;
   if (status === 429) return ERROR_TEXT.rateLimit;
+  if (status === 507) return message || ERROR_TEXT.noSpace;
+  if (status === 503 && message) return message;
   if (status >= 500) return ERROR_TEXT.server;
   if (status === 409) return genericStatus ? ERROR_TEXT.conflict : message;
   if (status === 404) return genericStatus ? ERROR_TEXT.notFound : message;
@@ -1833,6 +1838,20 @@ async function confirmExit() {
         try { await api(`/api/jobs/${encodeURIComponent(job.id)}/stop`, { method: 'POST', timeout: API_TIMEOUT.mutate }); }
         catch (error) { if (error.status !== 409) throw error; }
       }
+      /* Stop теперь асинхронный: DELETE блокируется, пока задача stopping или
+         verifying. Ждём, пока записи аккаунта перестанут быть активными, и
+         только тогда удаляем подключение. */
+      const pending = await waitForAccountJobsToSettle(account.id);
+      if (pending.length) {
+        const checking = pending.some((job) => job.status === 'verifying');
+        if (error && dialog && dialog.open) {
+          error.hidden = false;
+          error.textContent = checking
+            ? 'Проверка файлов ещё идёт. Дождитесь её окончания и выйдите из аккаунта.'
+            : 'Скачивание ещё останавливается. Подождите немного и повторите выход.';
+        }
+        return;
+      }
       await api(`/api/accounts/${encodeURIComponent(account.id)}`, { method: 'DELETE', timeout: API_TIMEOUT.mutate });
     } catch (error) {
       failed = error;
@@ -1868,6 +1887,22 @@ async function confirmExit() {
       dialog.removeAttribute('aria-busy');
       setDialogCancelBlocked(dialog, false);
     }
+  }
+}
+
+/* Опрос состояния без перерисовки: выход из аккаунта должен дождаться, пока
+   сервер подтвердит остановку всех задач, иначе DELETE ответит 409. */
+async function waitForAccountJobsToSettle(accountId, timeoutMs = 15000) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const snapshot = await api('/api/state', { timeout: API_TIMEOUT.read });
+    const jobs = snapshot && Array.isArray(snapshot.jobs) ? snapshot.jobs : [];
+    const pending = jobs.filter((job) => {
+      const owner = job.accountId || (state.accounts.length === 1 ? state.accounts[0].id : '');
+      return owner === accountId && ACTIVE_STATUSES.includes(job.status);
+    });
+    if (!pending.length || Date.now() >= deadline) return pending;
+    await new Promise((resolve) => setTimeout(resolve, 700));
   }
 }
 
@@ -2282,7 +2317,7 @@ function activeJobs() {
   return accountJobs()
     .filter((job) => ACTIVE_STATUSES.includes(job.status))
     .sort((a, b) => {
-      const order = { running: 0, verifying: 0, queued: 1 };
+      const order = { running: 0, stopping: 0, verifying: 1, queued: 2 };
       return (order[a.status] ?? 2) - (order[b.status] ?? 2);
     });
 }
@@ -2314,7 +2349,18 @@ function jobBaseBytes(job) {
 /* Возобновлена ли задача: в этой сессии или прошлой попыткой, которую пережил
    сервер (тогда он хранит ненулевой bytesBase). */
 function jobResumed(job) {
-  return resumedJobs.has(job.id) || jobBaseBytes(job) > 0;
+  return resumedJobs.has(job.id) || !!job.resumed || jobBaseBytes(job) > 0;
+}
+
+/* Свежая проверка: ручная могла быть выполнена после автоматической. */
+function jobLatestCheck(job) {
+  const manual = job && job.check;
+  const auto = job && job.autoCheck;
+  if (!manual) return auto || {};
+  if (!auto) return manual;
+  const manualAt = Date.parse(manual.checkedAt || '') || 0;
+  const autoAt = Date.parse(auto.checkedAt || '') || 0;
+  return manualAt >= autoAt ? manual : auto;
 }
 
 /* Движок ещё готовит запуск: задача в очереди, rclone сканирует облако или не
@@ -2330,6 +2376,7 @@ function jobPreparing(job) {
    ни о чём не говорят, поэтому показываем, что происходит. */
 function jobStateText(job) {
   if (job.status === 'done') return 'Завершена';
+  if (job.status === 'stopping') return statusOf(job)[0];
   if (PAUSED_STATUSES.includes(job.status)) return statusOf(job)[0];
   if (job.status === 'queued') return jobResumed(job) ? 'Продолжаем…' : 'Начинается';
   if (job.status === 'running' && jobPreparing(job)) return 'Проверяем, что уже скачано…';
@@ -2489,7 +2536,7 @@ function notifyJobStatus(job) {
     if (!skip.size) suppressed.delete(job.id);
     return;
   }
-  if (job.status === 'running' || job.status === 'verifying' || job.status === 'queued') {
+  if (job.status === 'running' || job.status === 'stopping' || job.status === 'verifying' || job.status === 'queued') {
     announce('{status}: {source}', {
       status: window.CloudFerryI18n ? window.CloudFerryI18n.translate(statusOf(job)[0]) : statusOf(job)[0],
       source: translateSourceLabel(jobSourceLabel(job)),
@@ -2498,7 +2545,22 @@ function notifyJobStatus(job) {
   }
   if (job.status === 'done') {
     /* Тост объявляет себя через #live — второго announce не нужно. */
-    showToast({ type: 'ok', title: 'Скачивание завершено', message: `${jobSourceLabel(job)} · ${displayPath(job.dest)}` });
+    showToast({ type: 'ok', title: 'Скачивание завершено', message: `${jobSourceLabel(job)} · ${displayPath(job.dest)}` + (job.warning ? `. ${job.warning}` : '') });
+    return;
+  }
+  if (job.status === 'partial') {
+    const check = jobLatestCheck(job);
+    const differs = Number(check.differ) > 0;
+    const message = `${jobSourceLabel(job)} · ${displayPath(job.dest)}` +
+      (job.errorAdvice ? `. ${job.errorAdvice}` : '');
+    showToast({
+      type: 'warn', id: `job-${job.id}`,
+      title: 'Завершено с пропусками',
+      message,
+      action: differs
+        ? { label: 'Другая папка', onClick: () => chooseResumeDestination(job, null) }
+        : { label: 'Повторить', onClick: () => resumeJob(job.id, null) },
+    });
     return;
   }
   if (job.status === 'failed') {
@@ -2540,7 +2602,6 @@ async function stopJob(id, trigger) {
   const busyKey = `stop:${id}`;
   if (jobActionBusy.has(busyKey)) return;
   jobActionBusy.add(busyKey);
-  suppressStatus(id, ['interrupted', 'canceled']);
   setBusy(trigger, true);
   let data = null;
   let failed = null;
@@ -2557,14 +2618,22 @@ async function stopJob(id, trigger) {
     if (skip) skip.clear();
     throw failed;
   }
-  /* Ответ 200 — операция подтверждена. Ниже только обновление UI: его сбой
-     не превращается в «не удалось приостановить». */
+  /* Ответ 200 — операция подтверждена. Запись может остаться stopping:
+     движок подтвердит остановку позже, и опрос доведёт её до canceled,
+     partial или done. Ниже только обновление UI: его сбой не превращается
+     в «не удалось приостановить». */
+  const status = String((data && data.status) || '');
   const job = state.jobs.find((item) => item.id === id);
-  showToast({
-    type: data.warning ? 'warn' : 'ok',
-    title: data.warning ? 'Скачивание приостановлено не сразу' : 'Скачивание приостановлено',
-    message: data.warning || (job ? `${jobSourceLabel(job)} · ${displayPath(job.dest)}` : ''),
-  });
+  const detail = job ? `${jobSourceLabel(job)} · ${displayPath(job.dest)}` : '';
+  if (status === 'stopping') {
+    suppressStatus(id, ['stopping']);
+    showToast({ type: 'warn', title: 'Останавливаем…', message: detail, persistent: false });
+  } else if (status === 'canceled' || status === 'interrupted') {
+    suppressStatus(id, ['canceled', 'interrupted']);
+    showToast({ type: 'warn', id: `job-${id}`, title: 'Скачивание приостановлено', message: detail });
+  } else if (data.warning) {
+    showToast({ type: 'warn', title: 'Скачивание приостанавливается', message: data.warning });
+  }
   await refreshAfterAction();
 }
 
@@ -4357,7 +4426,7 @@ function destinationInUse(path) {
   const base = String(path || '').replace(/\/+$/, '');
   if (!base) return false;
   return state.jobs.some(job => {
-    if (!['queued', 'running'].includes(job.status)) return false;
+    if (!ACTIVE_STATUSES.includes(job.status)) return false;
     const active = String(job.dest || '').replace(/\/+$/, '');
     return active && (base === active || base.startsWith(active + '/') || active.startsWith(base + '/'));
   });
@@ -4590,6 +4659,15 @@ function resetLaunchToken() {
   flowLaunchKey = '';
 }
 
+/* Объём из проверки уходит вместе с запросом: сервер сохранит его в задаче и
+   ограничит перенос этим размером. Устаревшая или незавершённая проверка
+   ничего не отправляет. */
+function launchExpectedBytes() {
+  if (!flowPreflight || flowPreflight.key !== flowPreflightKey() || flowPreflight.status !== 'ready') return 0;
+  const bytes = Math.max(0, Number(flowPreflight.data && flowPreflight.data.bytes) || 0);
+  return bytes > 0 ? Math.round(bytes) : 0;
+}
+
 /* POST /api/jobs с ключом. meta отличает 201 (создано) от 200 (повтор). */
 async function createJob(account, selection, destPath, token, signal) {
   return api('/api/jobs', {
@@ -4605,6 +4683,7 @@ async function createJob(account, selection, destPath, token, signal) {
       destPath,
       /* Интерфейс всегда только добавляет и обновляет файлы: mode=copy. */
       mode: 'copy',
+      expectedBytes: launchExpectedBytes(),
       clientToken: token,
     }),
   });
@@ -4815,7 +4894,7 @@ function jobFilesEntry(id) {
 }
 
 function jobFilesLive(job) {
-  return !!job && (job.status === 'queued' || job.status === 'running');
+  return !!job && (job.status === 'queued' || job.status === 'running' || job.status === 'stopping');
 }
 
 /* Финальный refresh нужен любому терминальному статусу: последний опрос мог

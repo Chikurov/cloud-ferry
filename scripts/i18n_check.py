@@ -210,7 +210,13 @@ def run(browser, base: str) -> list[str]:
     audit(page, "job files", failures)
     page.locator(".job-row .task-head button").first.click()
     page.wait_for_timeout(900)
-    expect_contains(page, "#toasts .toast", "Download paused", "pause toast", failures)
+    # The server accepts the stop before the engine confirms it: the first
+    # answer is "Stopping…", not a premature "Paused".
+    expect_contains(page, "#toasts .toast", "Stopping…", "stop accepted toast", failures)
+    page.wait_for_timeout(3200)
+    stop_toasts = page.locator("#toasts .toast").all_inner_texts()
+    if not any("Download paused" in text for text in stop_toasts):
+        failures.append(f"pause toast: expected a paused toast after the stop settled, got {stop_toasts!r}")
     audit(page, "pause toast", failures)
     page.close()
 
@@ -252,6 +258,65 @@ def run(browser, base: str) -> list[str]:
     )
     expect_text(page, "#toasts .toast-title", "Download paused", "toast title", failures)
     expect_contains(page, "#toasts .toast-message", "Скачивание · /downloads/test", "toast user data", failures)
+    page.close()
+
+
+    # New statuses have labels, and their actions match the server contract:
+    # stopping/verifying offer no Resume, partial offers the existing Retry.
+    page = browser.new_page(viewport=VIEWPORT)
+    open_preview(page, base, "/preview.html?shot=downloads&freeze=1&lang=en")
+    page.evaluate(
+        """() => {
+          const job = window.__CF_DEMO__.jobs[0];
+          job.sourcePaths = ['Photos'];
+          job.sourceFiles = [];
+          job.dest = '/downloads/Photos';
+          job.status = 'stopping';
+          job.stoppingUntil = Date.now() + 86400000;
+        }"""
+    )
+    page.wait_for_timeout(3200)
+    expect_text(page, "#job-list .job-row .task-stats span:nth-child(2)", "Stopping…", "stopping label", failures)
+    if page.locator("#job-list .job-row .task-head button").first.is_visible():
+        failures.append("stopping label: the action button must not offer Resume or a second stop")
+    audit(page, "stopping label", failures)
+    page.evaluate(
+        """() => {
+          const job = window.__CF_DEMO__.jobs[0];
+          job.status = 'partial';
+          job.errorTitle = 'Скачались не все файлы';
+          job.errorAdvice = 'Нажмите «Продолжить»: недостающие файлы будут скачаны без перезаписи существующих.';
+        }"""
+    )
+    page.wait_for_timeout(3200)
+    expect_text(page, "#job-list .job-row .task-stats span:nth-child(2)", "Completed with skips", "partial label", failures)
+    expect_attr(page, "#job-list .job-row .task-head button", "aria-label", "Retry · Photos", "partial action", failures)
+    expect_attr(page, "#job-list .job-row .task-head button", "data-action", "resume", "partial action", failures)
+    audit(page, "partial label", failures)
+    page.evaluate(
+        """() => {
+          const job = window.__CF_DEMO__.jobs[0];
+          job.check = { differ: 1, missingOnDst: 2, broken: 0 };
+          job.errorAdvice = 'Повторите: недостающие файлы будут скачаны, существующие — не перезаписаны. Если файл отличается, выберите другую папку.';
+        }"""
+    )
+    page.wait_for_timeout(3200)
+    expect_attr(page, "#job-list .job-row .task-head button", "data-action", "change-dest", "partial differ action", failures)
+    expect_attr(page, "#job-list .job-row .task-head button", "aria-label", "Another folder · Photos", "partial differ action", failures)
+    audit(page, "partial differ", failures)
+    page.evaluate(
+        """() => {
+          const job = window.__CF_DEMO__.jobs[0];
+          job.status = 'verifying';
+        }"""
+    )
+    page.wait_for_timeout(3200)
+    expect_text(page, "#job-list .job-row .task-stats span:nth-child(2)", "Verifying files", "verifying label", failures)
+    if page.locator("#job-list .job-row .task-head button").first.is_visible():
+        failures.append("verifying label: the action button must not be shown")
+    if page.locator("#job-list .job-row .job-files-toggle").first.is_visible():
+        failures.append("verifying label: the file list toggle must not promise a finished list")
+    audit(page, "verifying label", failures)
     page.close()
 
     # Setup / QR / WebDAV / manual.
