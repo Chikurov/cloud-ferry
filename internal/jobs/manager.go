@@ -1093,6 +1093,13 @@ func (m *Manager) launchQueuedWith(ctx context.Context, job store.Job, ignoreExi
 	}
 	rcloneJobID, executeID, err := m.launch(ctx, job, ignoreExisting, immutable)
 	if err != nil {
+		// A local disk probe failed before sync/copy was sent. This is a
+		// confirmed refusal, not an uncertain launch; do not block the
+		// destination after the user frees space.
+		if errors.Is(err, ErrNoSpace) || errors.Is(err, ErrDiskUnknown) {
+			m.markFailed(job.ID, job.Group, err)
+			return err
+		}
 		// A transport error may mean rclone accepted sync/copy but the answer
 		// was lost. There is no timer that can prove the request is gone: keep
 		// the destination blocked until the group is observed finishing or the

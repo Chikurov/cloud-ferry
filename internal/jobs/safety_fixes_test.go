@@ -722,3 +722,25 @@ func TestPollStoppingWaitsForLaunchOwner(t *testing.T) {
 		t.Fatalf("status = %q, want stopping", stored.Status)
 	}
 }
+
+// A local disk check failure happens before sync/copy. It must be a normal
+// failed attempt, not an uncertain launch that blocks the folder after the user
+// frees space.
+func TestNoSpaceFailureDoesNotBlockRetry(t *testing.T) {
+	manager, _, st := newTestManager(t)
+	manager.diskUsage = func(string) (uint64, uint64, error) { return 0, 0, nil }
+	manager.deviceKey = func(string) (string, error) { return "vol", nil }
+	account := store.Account{ID: "a1", Remote: "cf_a1"}
+	first, err := manager.Start(context.Background(), account, Source{ExpectedBytes: 1}, "/downloads/nospace", "copy")
+	if err == nil || !errors.Is(err, ErrNoSpace) {
+		t.Fatalf("first start: err = %v, want ErrNoSpace", err)
+	}
+	stored, _ := st.Job(first.ID)
+	if stored.LaunchUncertain {
+		t.Fatalf("local no-space error became an uncertain launch: %+v", stored)
+	}
+	manager.diskUsage = func(string) (uint64, uint64, error) { return 1000, 1000, nil }
+	if _, err := manager.Start(context.Background(), account, Source{ExpectedBytes: 1}, "/downloads/nospace", "copy"); err != nil {
+		t.Fatalf("retry after freeing space: %v", err)
+	}
+}
