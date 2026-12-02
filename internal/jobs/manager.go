@@ -464,16 +464,21 @@ func (m *Manager) Recover() error {
 		// makes the record safe to retry. A store or engine failure on one
 		// record must not leave the rest of the history unreconciled.
 		if job.LaunchUncertain && job.RcloneJobID == 0 {
-			if job.LaunchExecuteID == "" {
+			if !job.LaunchAnchorConfirmed {
 				if executeID, err := m.engineExecuteID(ctx); err == nil {
 					if setErr := m.store.UpdateJob(job.ID, func(j *store.Job) bool {
-						if j.Group != job.Group || !j.LaunchUncertain || j.LaunchExecuteID != "" {
+						if j.Group != job.Group || !j.LaunchUncertain || j.LaunchAnchorConfirmed {
 							return false
 						}
+						// This is a post-restart baseline, not a claim that the
+						// old request belonged to this instance. A later
+						// instance change is still required before release.
 						j.LaunchExecuteID = executeID
+						j.LaunchAnchorConfirmed = true
 						return true
 					}); setErr == nil {
 						job.LaunchExecuteID = executeID
+						job.LaunchAnchorConfirmed = true
 					}
 				}
 			}
@@ -958,6 +963,7 @@ func (m *Manager) ResumeTo(ctx context.Context, id, destination string) (store.J
 			j.ExecuteID = ""
 			j.LaunchUncertain = false
 			j.LaunchExecuteID = ""
+			j.LaunchAnchorConfirmed = false
 			j.Error = ""
 			j.ErrorTitle = ""
 			j.ErrorAdvice = ""
@@ -1111,6 +1117,18 @@ func (m *Manager) launchQueuedWith(ctx context.Context, job store.Job, ignoreExi
 			m.markUncertainFailed(job.ID, job.Group, err)
 		}
 		return err
+	}
+	// The successful sync/copy answer names the instance that owns the job;
+	// this is a confirmed anchor even if persisting the running state fails.
+	if executeID != "" {
+		_ = m.store.UpdateJob(job.ID, func(j *store.Job) bool {
+			if j.Group != job.Group || j.Status != store.StatusQueued {
+				return false
+			}
+			j.LaunchExecuteID = executeID
+			j.LaunchAnchorConfirmed = true
+			return true
+		})
 	}
 	if err := m.markRunning(job.ID, job.Group, rcloneJobID, executeID); err != nil {
 		// The fresh engine job is not attached to the record: Stop canceled it,
@@ -1455,7 +1473,7 @@ func (m *Manager) confirmLaunchUncertain(ctx context.Context, job store.Job) (bo
 	if found {
 		return status.Finished, nil
 	}
-	if job.LaunchExecuteID == "" {
+	if job.LaunchExecuteID == "" || !job.LaunchAnchorConfirmed {
 		return false, nil
 	}
 	list, err := m.listJobs(ctx)
@@ -1496,6 +1514,7 @@ func (m *Manager) establishLaunchExecuteID(ctx context.Context, job store.Job) e
 			return false
 		}
 		j.LaunchExecuteID = executeID
+		j.LaunchAnchorConfirmed = false
 		updated = true
 		return true
 	}); err != nil {
@@ -1522,6 +1541,7 @@ func (m *Manager) refreshLaunchAnchor(ctx context.Context, job store.Job) error 
 			return false
 		}
 		j.LaunchExecuteID = executeID
+		j.LaunchAnchorConfirmed = readErr == nil && executeID != ""
 		updated = true
 		return true
 	}); err != nil {
@@ -1606,10 +1626,32 @@ func (m *Manager) resolveLaunchUncertain(ctx context.Context, job store.Job) (bo
 	return true, nil
 }
 
+// ensureLaunchAnchor gives legacy uncertain records a post-restart baseline.
+// It deliberately does not release the folder; a later engine change is what
+// makes release safe.
+func (m *Manager) ensureLaunchAnchor(ctx context.Context, job store.Job) {
+	if job.LaunchAnchorConfirmed {
+		return
+	}
+	executeID, err := m.engineExecuteID(ctx)
+	if err != nil || executeID == "" {
+		return
+	}
+	_ = m.store.UpdateJob(job.ID, func(j *store.Job) bool {
+		if j.Group != job.Group || !j.LaunchUncertain || j.LaunchAnchorConfirmed {
+			return false
+		}
+		j.LaunchExecuteID = executeID
+		j.LaunchAnchorConfirmed = true
+		return true
+	})
+}
+
 // settleUncertainJob releases a terminal uncertain launch only after the
 // group is observed finished or the rclone instance changed. An empty same-
 // instance scan deliberately leaves it blocked.
 func (m *Manager) settleUncertainJob(ctx context.Context, job store.Job) bool {
+	m.ensureLaunchAnchor(ctx, job)
 	settled, err := m.confirmLaunchUncertain(ctx, job)
 	if err != nil {
 		log.Printf("jobs: settle uncertain launch %s: %v", job.ID, err)
@@ -1685,6 +1727,7 @@ func (m *Manager) Poll(ctx context.Context) bool {
 // window was lost, then settles it as failed. A failed stop keeps the record
 // queued+uncertain and blocks the destination until a later poll succeeds.
 func (m *Manager) settleAbandonedLaunch(ctx context.Context, job store.Job) bool {
+	m.ensureLaunchAnchor(ctx, job)
 	stopped, err := m.confirmLaunchUncertain(ctx, job)
 	if err != nil || !stopped {
 		log.Printf("jobs: poll %s: cannot confirm the abandoned launch is stopped: %v", job.ID, err)

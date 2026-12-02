@@ -185,6 +185,7 @@ func (m *Manager) markCanceled(job store.Job, detail string) {
 // (or a finished result) settles it.
 func (m *Manager) pollStopping(ctx context.Context, job store.Job) bool {
 	if job.LaunchUncertain {
+		m.ensureLaunchAnchor(ctx, job)
 		settled, err := m.confirmLaunchUncertain(ctx, job)
 		if err != nil || !settled {
 			return false

@@ -135,8 +135,10 @@ func TestStopWhileLaunchInFlightStopsOrphanTransfer(t *testing.T) {
 		t.Fatalf("stop during launch: %v", stopErr)
 	}
 	fake.responses["job/list"] = map[string]any{"executeId": "new-engine"}
-	// The orphan is stopped by its attempt group; the poll loop then confirms
-	// that no job of the group is left and cancels the record.
+	// The first poll records the post-restart baseline. A later instance
+	// change is the actual release condition.
+	_ = manager.Poll(context.Background())
+	fake.responses["job/list"] = map[string]any{"executeId": "newer-engine"}
 	if !manager.Poll(context.Background()) {
 		t.Fatal("Poll reported an unreachable engine while it answered the stop")
 	}

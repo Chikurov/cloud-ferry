@@ -126,9 +126,13 @@ type Job struct {
 	// engine later reports another instance, the old request cannot still
 	// create a job, so an uncertain launch can be released safely.
 	LaunchExecuteID string `json:"launchExecuteId,omitempty"`
-	Error           string `json:"error,omitempty"`
-	ErrorTitle      string `json:"errorTitle,omitempty"`
-	ErrorAdvice     string `json:"errorAdvice,omitempty"`
+	// LaunchAnchorConfirmed is true only after the instance observed *after* a
+	// failed launch was persisted. A pre-launch identity is not sufficient to
+	// release an uncertain attempt.
+	LaunchAnchorConfirmed bool   `json:"launchAnchorConfirmed,omitempty"`
+	Error                 string `json:"error,omitempty"`
+	ErrorTitle            string `json:"errorTitle,omitempty"`
+	ErrorAdvice           string `json:"errorAdvice,omitempty"`
 	// ErrorDetail keeps the technical engine reason for logs and local
 	// diagnostics. It is never serialised: the API must expose only the short
 	// user-facing phrase above.
