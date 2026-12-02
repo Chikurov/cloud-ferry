@@ -281,8 +281,8 @@ func TestLaunchReservesVolumeBudget(t *testing.T) {
 	if _, err := manager.Start(context.Background(), account, Source{ExpectedBytes: 600}, "/downloads/b", "copy"); err != nil {
 		t.Fatalf("second start: %v", err)
 	}
-	if got := fake.launchConfigOf(t, "/downloads/b")["MaxTransfer"]; got != "360B" {
-		t.Fatalf("second MaxTransfer = %v, want 360B", got)
+	if got := fake.launchConfigOf(t, "/downloads/b")["MaxTransfer"]; got != "300B" {
+		t.Fatalf("second MaxTransfer = %v, want 300B", got)
 	}
 
 	// Finishing the first attempt releases its share.
@@ -291,8 +291,8 @@ func TestLaunchReservesVolumeBudget(t *testing.T) {
 	if _, err := manager.Start(context.Background(), account, Source{ExpectedBytes: 600}, "/downloads/c", "copy"); err != nil {
 		t.Fatalf("third start: %v", err)
 	}
-	if got := fake.launchConfigOf(t, "/downloads/c")["MaxTransfer"]; got != "576B" {
-		t.Fatalf("third MaxTransfer = %v, want 576B after the release", got)
+	if got := fake.launchConfigOf(t, "/downloads/c")["MaxTransfer"]; got != "600B" {
+		t.Fatalf("third MaxTransfer = %v, want 600B after the release", got)
 	}
 }
 
@@ -567,5 +567,64 @@ func TestNoHashWithDifferencesBecomesPartial(t *testing.T) {
 	stored := waitJobStatus(t, st, job.ID, store.StatusPartial)
 	if stored.Warning != "" {
 		t.Fatalf("partial no-hash job kept a done warning: %+v", stored)
+	}
+}
+
+// A lost launch response can be followed by an empty job/list answer before
+// rclone creates the job. One empty scan must not release the destination; the
+// second scan sees the new job and keeps the attempt blocked.
+func TestLostLaunchEmptyFirstScanDoesNotReleaseDestination(t *testing.T) {
+	manager, fake, st := newTestManager(t)
+	fake.errors = map[string]error{"sync/copy": errors.New("connection reset while launching")}
+	fake.responses["job/list"] = map[string]any{"executeId": "exec", "jobids": []int{}}
+	fake.responses["job/status"] = map[string]any{"finished": false, "success": false, "executeId": "exec"}
+	var lists int
+	fake.onCall = func(method string) {
+		if method != "job/list" {
+			return
+		}
+		lists++
+		if lists == 1 {
+			fake.mu.Lock()
+			fake.responses["job/list"] = map[string]any{"executeId": "exec", "jobids": []int{9}, "runningIds": []int{9}}
+			fake.mu.Unlock()
+		}
+	}
+
+	_, err := manager.Start(context.Background(), store.Account{ID: "a1", Remote: "cf_a1"}, Source{ExpectedBytes: 1}, "/downloads/lost", "copy")
+	if err == nil {
+		t.Fatal("lost launch unexpectedly succeeded")
+	}
+	jobs := st.Jobs()
+	if len(jobs) != 1 {
+		t.Fatalf("stored jobs = %d, want 1", len(jobs))
+	}
+	stored := jobs[0]
+	if !stored.LaunchUncertain {
+		t.Fatalf("lost launch was released after only one empty scan: %+v", stored)
+	}
+	if _, err := manager.Start(context.Background(), store.Account{ID: "a1", Remote: "cf_a1"}, Source{ExpectedBytes: 1}, "/downloads/lost", "copy"); !errors.Is(err, ErrConflict) && !errors.Is(err, ErrLaunchUncertain) {
+		t.Fatalf("start into a destination with a live lost launch: err = %v, want ErrConflict/ErrLaunchUncertain", err)
+	}
+}
+
+// A finished recorded job must not hide another live job in the same attempt
+// group.
+func TestFinishedRecordedJobDoesNotHideRunningSibling(t *testing.T) {
+	manager, fake, _ := newTestManager(t)
+	fake.responses["job/list"] = map[string]any{
+		"executeId": "exec", "jobids": []int{7, 8}, "runningIds": []int{8}, "finishedIds": []int{7},
+	}
+	fake.jobStatuses = map[int64]any{
+		7: map[string]any{"finished": true, "success": true, "group": "migrate/j1", "executeId": "exec"},
+		8: map[string]any{"finished": false, "success": false, "group": "migrate/j1", "executeId": "exec"},
+	}
+	job := store.Job{ID: "j1", Status: store.StatusStopping, Group: "migrate/j1", RcloneJobID: 7, ExecuteID: "exec", Source: "cf_a1:", Dest: "/downloads/x"}
+	status, found, err := manager.findAttempt(context.Background(), job)
+	if err != nil {
+		t.Fatalf("findAttempt: %v", err)
+	}
+	if !found || status.Finished {
+		t.Fatalf("findAttempt = %+v, found=%v; want the running sibling", status, found)
 	}
 }

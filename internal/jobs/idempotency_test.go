@@ -110,10 +110,10 @@ func TestStartIdempotentKeyIsPerAccount(t *testing.T) {
 	first := store.Account{ID: "a1", Remote: "cf_a1"}
 	second := store.Account{ID: "a2", Remote: "cf_a2"}
 
-	if _, _, err := manager.StartIdempotent(context.Background(), first, Source{Path: "фото"}, "/downloads/x", "copy", "shared-key-1"); err != nil {
+	if _, _, err := manager.StartIdempotent(context.Background(), first, Source{Path: "фото", ExpectedBytes: 1}, "/downloads/x", "copy", "shared-key-1"); err != nil {
 		t.Fatalf("first account: %v", err)
 	}
-	job, replayed, err := manager.StartIdempotent(context.Background(), second, Source{Path: "фото"}, "/downloads/y", "copy", "shared-key-1")
+	job, replayed, err := manager.StartIdempotent(context.Background(), second, Source{Path: "фото", ExpectedBytes: 1}, "/downloads/y", "copy", "shared-key-1")
 	if err != nil {
 		t.Fatalf("second account: %v", err)
 	}
@@ -210,18 +210,18 @@ func TestStartIdempotentReplayDoesNotTouchCloud(t *testing.T) {
 func TestStartWithoutKeySkipsIdempotency(t *testing.T) {
 	manager, _, st := newTestManager(t)
 	account := store.Account{ID: "a1", Remote: "cf_a1"}
-	first, err := manager.Start(context.Background(), account, Source{Path: "фото"}, "/downloads/one", "copy")
+	first, err := manager.Start(context.Background(), account, Source{Path: "фото", ExpectedBytes: 1}, "/downloads/one", "copy")
 	if err != nil {
 		t.Fatalf("first start: %v", err)
 	}
-	second, err := manager.Start(context.Background(), account, Source{Path: "фото"}, "/downloads/two", "copy")
+	second, err := manager.Start(context.Background(), account, Source{Path: "фото", ExpectedBytes: 1}, "/downloads/two", "copy")
 	if err != nil {
 		t.Fatalf("second start: %v", err)
 	}
 	if first.ID == second.ID {
 		t.Fatal("jobs without a key must be independent")
 	}
-	third, replayed, err := manager.StartIdempotent(context.Background(), account, Source{Path: "фото"}, "/downloads/three", "copy", "")
+	third, replayed, err := manager.StartIdempotent(context.Background(), account, Source{Path: "фото", ExpectedBytes: 1}, "/downloads/three", "copy", "")
 	if err != nil || replayed {
 		t.Fatalf("empty key: err = %v, replayed = %v", err, replayed)
 	}

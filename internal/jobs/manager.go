@@ -353,6 +353,10 @@ type Options struct {
 	// transfer. A check that cannot finish in time lands in partial: an
 	// unverified transfer must never be reported as done.
 	VerifyTimeout time.Duration
+	// StopConfirmDelay is the pause between two empty group scans. A transport
+	// error on sync/copy can arrive before rclone has created the job, so one
+	// empty job/list answer is not proof that the attempt is stopped.
+	StopConfirmDelay time.Duration
 }
 
 func (o Options) withDefaults() Options {
@@ -373,6 +377,9 @@ func (o Options) withDefaults() Options {
 	}
 	if o.VerifyTimeout <= 0 {
 		o.VerifyTimeout = 2 * time.Hour
+	}
+	if o.StopConfirmDelay <= 0 {
+		o.StopConfirmDelay = time.Second
 	}
 	return o
 }
@@ -1405,14 +1412,31 @@ func (m *Manager) confirmAttemptStopped(ctx context.Context, job store.Job) (boo
 	if err := m.stopAttemptGroup(ctx, job); err != nil {
 		return false, err
 	}
-	status, found, err := m.findAttempt(ctx, job)
+	stopped, status, err := m.probeAttemptStopped(ctx, job)
 	if err != nil {
 		return false, err
 	}
-	if !found {
-		return true, nil
-	}
-	if status.Finished {
+	if stopped {
+		if status.Finished {
+			return true, nil
+		}
+		// An empty group immediately after a failed launch may mean that
+		// rclone has not created the job yet. Wait and scan once more before
+		// releasing the destination or its space reservation.
+		if m.opts.StopConfirmDelay > 0 {
+			timer := time.NewTimer(m.opts.StopConfirmDelay)
+			defer timer.Stop()
+			select {
+			case <-ctx.Done():
+				return false, ctx.Err()
+			case <-timer.C:
+			}
+			stopped, status, err = m.probeAttemptStopped(ctx, job)
+			if err != nil {
+				return false, err
+			}
+			return stopped, nil
+		}
 		return true, nil
 	}
 	return false, nil

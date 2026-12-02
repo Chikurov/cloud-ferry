@@ -212,6 +212,21 @@ func doJSON(t *testing.T, client *http.Client, method, url string, body any) (*h
 	if body == nil {
 		reader = strings.NewReader("")
 	} else {
+		// Creation tests are about the HTTP contract, not about the real
+		// destination volume. Give them a tiny known preflight size so one
+		// unfinished job does not reserve the whole test volume.
+		if method == http.MethodPost && strings.HasSuffix(url, "/api/jobs") {
+			if fields, ok := body.(map[string]any); ok {
+				copied := make(map[string]any, len(fields)+1)
+				for key, value := range fields {
+					copied[key] = value
+				}
+				if _, exists := copied["expectedBytes"]; !exists {
+					copied["expectedBytes"] = 1
+				}
+				body = copied
+			}
+		}
 		payload, err := json.Marshal(body)
 		if err != nil {
 			t.Fatalf("marshal: %v", err)

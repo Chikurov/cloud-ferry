@@ -168,7 +168,7 @@ func newTestManager(t *testing.T) (*Manager, *fakeRC, *store.Store) {
 		"operations/stat":  map[string]any{"item": map[string]any{"IsDir": true}},
 		"operations/check": map[string]any{"hashType": "md5", "match": []string{}, "differ": []string{}, "missingOnDst": []string{}, "error": []string{}},
 	}}
-	return NewManager(st, fake, Options{Transfers: 4}), fake, st
+	return NewManager(st, fake, Options{Transfers: 4, StopConfirmDelay: 10 * time.Millisecond}), fake, st
 }
 
 // waitJobStatus waits for the asynchronous destination check (or any other
@@ -1508,10 +1508,10 @@ func TestDestConflictCoversNesting(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			manager, _, _ := newTestManager(t)
 			account := store.Account{ID: "a1", Remote: "cf_a1"}
-			if _, err := manager.Start(context.Background(), account, Source{}, tc.first, "copy"); err != nil {
+			if _, err := manager.Start(context.Background(), account, Source{ExpectedBytes: 1}, tc.first, "copy"); err != nil {
 				t.Fatalf("first start: %v", err)
 			}
-			_, err := manager.Start(context.Background(), account, Source{}, tc.second, "copy")
+			_, err := manager.Start(context.Background(), account, Source{ExpectedBytes: 1}, tc.second, "copy")
 			if tc.conflict && !errors.Is(err, ErrConflict) {
 				t.Fatalf("err = %v, want ErrConflict", err)
 			}

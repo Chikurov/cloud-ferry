@@ -49,13 +49,14 @@ func (m *Manager) reserveForLaunch(job store.Job) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%w: %v", ErrDiskUnknown, err)
 	}
-	available := free
-	if reserved := m.reservedOnLocked(device); reserved < available {
-		available -= reserved
-	} else {
-		available = 0
+	// The ten-percent safety margin belongs to the whole volume, not to each
+	// job separately. Compute the volume budget first, then subtract reservations.
+	totalBudget := disk.TransferLimit(free)
+	reserved := m.reservedOnLocked(device)
+	if reserved >= totalBudget {
+		return "", ErrNoSpace
 	}
-	budget := disk.TransferLimit(available)
+	budget := totalBudget - reserved
 	if budget == 0 {
 		return "", ErrNoSpace
 	}
@@ -165,12 +166,12 @@ func (m *Manager) reserveKnown(job store.Job, bytes uint64) error {
 	if err != nil {
 		return err
 	}
-	available := free
-	if reserved := m.reservedOnLocked(device); reserved < available {
-		available -= reserved
-	} else {
-		available = 0
+	totalBudget := disk.TransferLimit(free)
+	reserved := m.reservedOnLocked(device)
+	if reserved >= totalBudget {
+		return nil
 	}
+	available := totalBudget - reserved
 	if bytes > available {
 		bytes = available
 	}

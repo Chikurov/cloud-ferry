@@ -46,21 +46,23 @@ func (m *Manager) statusOfID(ctx context.Context, jobID int64) (rcloneStatus, er
 	return status, err
 }
 
-// findAttempt finds the engine job that belongs to the attempt recorded on
-// job. It never trusts a numeric id alone: the id may have been reused by a
-// different job after rclone restarted. The recorded job id is checked first;
-// when it is missing or foreign, job/list is used to find a job with the same
-// unique attempt group. The boolean reports whether such a job exists.
+// findAttempt finds every engine job belonging to the attempt recorded on
+// job. A numeric id is only a lookup key; group/executeId establish identity.
+// It scans the whole group because one transfer attempt can own more than one
+// rclone job (for example after a lost launch): a finished recorded job does
+// not prove that a sibling job has stopped.
 func (m *Manager) findAttempt(ctx context.Context, job store.Job) (rcloneStatus, bool, error) {
+	var recorded *rcloneStatus
 	if job.RcloneJobID != 0 {
 		status, err := m.statusOfID(ctx, job.RcloneJobID)
 		switch {
 		case err == nil:
 			if sameTransfer(job, status) {
-				return status, true, nil
+				copy := status
+				recorded = &copy
 			}
 		case isMissingJob(err):
-			// The recorded job is gone; a lost launch may still have another.
+			// The recorded job is gone; the group may still own another job.
 		default:
 			return rcloneStatus{}, false, err
 		}
@@ -75,6 +77,7 @@ func (m *Manager) findAttempt(ctx context.Context, job store.Job) (rcloneStatus,
 	if job.ExecuteID != "" && list.ExecuteID != "" && job.ExecuteID != list.ExecuteID {
 		return rcloneStatus{}, false, nil
 	}
+	var finished *rcloneStatus
 	for _, id := range orderedJobs(list, job.RcloneJobID) {
 		status, err := m.statusOfID(ctx, id)
 		if err != nil {
@@ -83,11 +86,41 @@ func (m *Manager) findAttempt(ctx context.Context, job store.Job) (rcloneStatus,
 			}
 			return rcloneStatus{}, false, err
 		}
-		if sameTransfer(job, status) {
+		if !sameTransfer(job, status) {
+			continue
+		}
+		if !status.Finished {
 			return status, true, nil
 		}
+		if finished == nil {
+			copy := status
+			finished = &copy
+		}
+	}
+	if recorded != nil {
+		if !recorded.Finished {
+			return *recorded, true, nil
+		}
+		return *recorded, true, nil
+	}
+	if finished != nil {
+		return *finished, true, nil
 	}
 	return rcloneStatus{}, false, nil
+}
+
+// probeAttemptStopped returns whether the group has no live job. It reports
+// the recorded job result as a fallback so a successful transfer can still be
+// finalised; a finished sibling is not enough to release the destination.
+func (m *Manager) probeAttemptStopped(ctx context.Context, job store.Job) (bool, rcloneStatus, error) {
+	status, found, err := m.findAttempt(ctx, job)
+	if err != nil {
+		return false, rcloneStatus{}, err
+	}
+	if found && !status.Finished {
+		return false, status, nil
+	}
+	return !found || status.Finished, status, nil
 }
 
 // orderedJobs lists job ids running first, then finished, then anything else.
