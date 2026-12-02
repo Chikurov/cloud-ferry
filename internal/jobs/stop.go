@@ -184,6 +184,11 @@ func (m *Manager) markCanceled(job store.Job, detail string) {
 // while the engine is unreachable or the job still runs; only confirmed absence
 // (or a finished result) settles it.
 func (m *Manager) pollStopping(ctx context.Context, job store.Job) bool {
+	// A sync/copy call may still be in flight. Do not read or confirm an
+	// uncertain anchor yet: the request may not have reached any instance.
+	if m.isLaunching(job.ID) {
+		return true
+	}
 	if job.LaunchUncertain {
 		m.ensureLaunchAnchor(ctx, job)
 		settled, err := m.confirmLaunchUncertain(ctx, job)

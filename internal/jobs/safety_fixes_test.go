@@ -698,3 +698,27 @@ func TestLaunchAnchorUsesPostFailureInstance(t *testing.T) {
 		t.Fatalf("late job released the anchor: %+v", stored)
 	}
 }
+
+// Poll must not baseline or settle a stopping attempt while sync/copy is still
+// in flight: the request may not have reached the instance that job/list sees.
+func TestPollStoppingWaitsForLaunchOwner(t *testing.T) {
+	manager, fake, st := newTestManager(t)
+	job := store.Job{
+		ID: "j1", Status: store.StatusStopping, Group: "migrate/j1",
+		Source: "cf_a1:", Dest: "/downloads/x", LaunchUncertain: true, LaunchExecuteID: "old-engine",
+	}
+	if err := st.AddJob(job); err != nil {
+		t.Fatalf("add: %v", err)
+	}
+	manager.beginLaunch(job.ID)
+	defer manager.endLaunch(job.ID)
+	fake.responses["job/list"] = map[string]any{"executeId": "new-engine"}
+	manager.Poll(context.Background())
+	stored, _ := st.Job(job.ID)
+	if stored.LaunchAnchorConfirmed {
+		t.Fatalf("poll baselined an anchor while the launch was in flight: %+v", stored)
+	}
+	if stored.Status != store.StatusStopping {
+		t.Fatalf("status = %q, want stopping", stored.Status)
+	}
+}
