@@ -116,6 +116,7 @@ func TestReviewResumeResetsStatusErrorGrace(t *testing.T) {
 	}
 
 	delete(fake.errors, "job/status")
+	fake.responses["job/list"] = map[string]any{"executeId": "test-engine"}
 	resumed, err := manager.Resume(context.Background(), job.ID)
 	if err != nil {
 		t.Fatalf("resume: %v", err)

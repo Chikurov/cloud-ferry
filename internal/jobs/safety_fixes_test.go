@@ -648,3 +648,53 @@ func TestUncertainLaunchStaysBlockedAfterRepeatedEmptyScans(t *testing.T) {
 		t.Fatalf("uncertain launch was released after empty scans: %+v", stored)
 	}
 }
+
+// A launch must not be sent when rclone cannot provide a persistable instance
+// identity: otherwise a lost answer could block the folder forever.
+func TestLaunchRequiresEngineIdentity(t *testing.T) {
+	manager, fake, st := newTestManager(t)
+	fake.responses["job/list"] = map[string]any{"executeId": ""}
+	_, err := manager.Start(context.Background(), store.Account{ID: "a1", Remote: "cf_a1"}, Source{ExpectedBytes: 1}, "/downloads/no-id", "copy")
+	if err == nil {
+		t.Fatal("launch without an engine identity unexpectedly succeeded")
+	}
+	if got := fake.count("sync/copy"); got != 0 {
+		t.Fatalf("sync/copy calls = %d, want 0 without an anchor", got)
+	}
+	jobs := st.Jobs()
+	if len(jobs) != 1 || jobs[0].LaunchUncertain {
+		t.Fatalf("jobs = %+v, want one confirmed failed attempt", jobs)
+	}
+}
+
+// The instance observed after the failed request is the only safe anchor: the
+// pre-launch read may have happened on an instance that restarted before the
+// request was sent.
+func TestLaunchAnchorUsesPostFailureInstance(t *testing.T) {
+	manager, fake, st := newTestManager(t)
+	fake.responses["job/list"] = map[string]any{"executeId": "pre-engine"}
+	fake.errors = map[string]error{"sync/copy": errors.New("connection reset while launching")}
+	fake.onCall = func(method string) {
+		if method == "sync/copy" {
+			fake.mu.Lock()
+			fake.responses["job/list"] = map[string]any{"executeId": "post-engine"}
+			fake.mu.Unlock()
+		}
+	}
+	_, _ = manager.Start(context.Background(), store.Account{ID: "a1", Remote: "cf_a1"}, Source{ExpectedBytes: 1}, "/downloads/anchor", "copy")
+	jobs := st.Jobs()
+	if len(jobs) != 1 {
+		t.Fatalf("jobs = %d, want 1", len(jobs))
+	}
+	if jobs[0].LaunchExecuteID != "post-engine" {
+		t.Fatalf("LaunchExecuteID = %q, want the post-failure instance", jobs[0].LaunchExecuteID)
+	}
+	// A job appearing under the post-failure instance keeps the folder blocked.
+	fake.jobStatuses = map[int64]any{9: map[string]any{"finished": false, "success": false, "executeId": "post-engine"}}
+	fake.responses["job/list"] = map[string]any{"executeId": "post-engine", "jobids": []int{9}, "runningIds": []int{9}}
+	manager.Poll(context.Background())
+	stored, _ := st.Job(jobs[0].ID)
+	if !stored.LaunchUncertain {
+		t.Fatalf("late job released the anchor: %+v", stored)
+	}
+}

@@ -165,6 +165,7 @@ func newTestManager(t *testing.T) (*Manager, *fakeRC, *store.Store) {
 		"sync/sync":        map[string]any{"jobid": 8},
 		"core/stats":       map[string]any{"bytes": 100, "totalBytes": 1000, "speed": 50, "transfers": 2, "totalTransfers": 10, "eta": 18},
 		"job/status":       map[string]any{"finished": true, "success": true},
+		"job/list":         map[string]any{"executeId": "test-engine"},
 		"operations/stat":  map[string]any{"item": map[string]any{"IsDir": true}},
 		"operations/check": map[string]any{"hashType": "md5", "match": []string{}, "differ": []string{}, "missingOnDst": []string{}, "error": []string{}},
 	}}

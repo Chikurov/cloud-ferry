@@ -464,6 +464,19 @@ func (m *Manager) Recover() error {
 		// makes the record safe to retry. A store or engine failure on one
 		// record must not leave the rest of the history unreconciled.
 		if job.LaunchUncertain && job.RcloneJobID == 0 {
+			if job.LaunchExecuteID == "" {
+				if executeID, err := m.engineExecuteID(ctx); err == nil {
+					if setErr := m.store.UpdateJob(job.ID, func(j *store.Job) bool {
+						if j.Group != job.Group || !j.LaunchUncertain || j.LaunchExecuteID != "" {
+							return false
+						}
+						j.LaunchExecuteID = executeID
+						return true
+					}); setErr == nil {
+						job.LaunchExecuteID = executeID
+					}
+				}
+			}
 			stopped, err := m.confirmLaunchUncertain(ctx, job)
 			if err != nil || !stopped {
 				log.Printf("jobs: recover %s: cannot confirm the group is stopped: %v", job.ID, err)
@@ -1068,7 +1081,10 @@ func (m *Manager) launchQueuedWith(ctx context.Context, job store.Job, ignoreExi
 
 	defer m.endLaunch(job.ID)
 
-	m.captureLaunchExecuteID(ctx, job)
+	if err := m.establishLaunchExecuteID(ctx, job); err != nil {
+		m.markFailed(job.ID, job.Group, err)
+		return err
+	}
 	rcloneJobID, executeID, err := m.launch(ctx, job, ignoreExisting, immutable)
 	if err != nil {
 		// A transport error may mean rclone accepted sync/copy but the answer
@@ -1077,6 +1093,12 @@ func (m *Manager) launchQueuedWith(ctx context.Context, job store.Job, ignoreExi
 		// rclone instance changes. A clear API error is different: the engine
 		// answered, so the normal stop confirmation is safe.
 		if rc.IsUnavailable(err) {
+			// The request may have reached an instance different from the one
+			// read before the call. Anchor on the instance observed now; a
+			// later restart is only then a valid release condition.
+			if anchorErr := m.refreshLaunchAnchor(ctx, job); anchorErr != nil {
+				log.Printf("jobs: refresh launch anchor for %s: %v", job.ID, anchorErr)
+			}
 			_ = m.stopGroupAttempt(ctx, job.Group)
 			m.markUncertainFailed(job.ID, job.Group, err)
 			return err
@@ -1447,21 +1469,68 @@ func (m *Manager) confirmLaunchUncertain(ctx context.Context, job store.Job) (bo
 	return true, nil
 }
 
-// captureLaunchExecuteID records the engine instance before sync/copy. It is
-// best effort: when the engine cannot answer, an uncertain launch stays
-// blocked until a future request can prove an instance change.
-func (m *Manager) captureLaunchExecuteID(ctx context.Context, job store.Job) {
+// engineExecuteID returns the current rclone instance identity.
+func (m *Manager) engineExecuteID(ctx context.Context) (string, error) {
 	list, err := m.listJobs(ctx)
-	if err != nil || list.ExecuteID == "" {
-		return
+	if err != nil {
+		return "", err
 	}
-	_ = m.store.UpdateJob(job.ID, func(j *store.Job) bool {
+	if list.ExecuteID == "" {
+		return "", errors.New("rclone did not report executeId")
+	}
+	return list.ExecuteID, nil
+}
+
+// establishLaunchExecuteID records the engine instance before sync/copy. A
+// launch without a persisted identity must not be sent at all: if its answer
+// is lost, there would be no safe way to distinguish the old request from a
+// later instance and the folder could stay blocked for ever.
+func (m *Manager) establishLaunchExecuteID(ctx context.Context, job store.Job) error {
+	executeID, err := m.engineExecuteID(ctx)
+	if err != nil {
+		return fmt.Errorf("read engine identity: %w", err)
+	}
+	updated := false
+	if err := m.store.UpdateJob(job.ID, func(j *store.Job) bool {
 		if j.Group != job.Group || j.Status != store.StatusQueued {
 			return false
 		}
-		j.LaunchExecuteID = list.ExecuteID
+		j.LaunchExecuteID = executeID
+		updated = true
 		return true
-	})
+	}); err != nil {
+		return fmt.Errorf("save engine identity: %w", err)
+	}
+	if !updated {
+		return ErrConflict
+	}
+	return nil
+}
+
+// refreshLaunchAnchor replaces the pre-launch identity with the instance
+// observed after a failed sync/copy. The request may have reached a different
+// instance than the one read before the send; only the post-failure instance
+// is a safe anchor for a future restart check.
+func (m *Manager) refreshLaunchAnchor(ctx context.Context, job store.Job) error {
+	executeID, readErr := m.engineExecuteID(ctx)
+	if readErr != nil {
+		executeID = ""
+	}
+	updated := false
+	if err := m.store.UpdateJob(job.ID, func(j *store.Job) bool {
+		if j.Group != job.Group || (j.Status != store.StatusQueued && j.Status != store.StatusStopping) {
+			return false
+		}
+		j.LaunchExecuteID = executeID
+		updated = true
+		return true
+	}); err != nil {
+		return fmt.Errorf("save post-launch engine identity: %w", err)
+	}
+	if !updated {
+		return ErrConflict
+	}
+	return readErr
 }
 
 // stopGroup asks rclone to stop every running job of one attempt. rclone
