@@ -765,7 +765,7 @@
      named "Настройки" is never treated as a UI phrase. */
   function translateTemplate(template, values) {
     if (typeof template !== 'string') return '';
-    const translated = translateString(template);
+    const translated = lang === 'en' ? translateString(template) : template;
     if (!values) return translated;
     return translated.replace(/\{([A-Za-z0-9_]+)\}/g, (match, key) =>
       Object.prototype.hasOwnProperty.call(values, key) ? String(values[key]) : match);
@@ -775,6 +775,7 @@
      the surrounding UI text. Used for toasts that still build a whole string. */
   function translateWithData(value, data) {
     if (typeof value !== 'string' || !value) return '';
+    if (lang !== 'en') return value;
     const saved = [];
     let masked = value;
     for (const item of data || []) {
@@ -787,6 +788,10 @@
     let out = translateString(masked);
     out = out.replace(/\uE100(\d+)\uE101/g, (match, index) => saved[Number(index)] ?? match);
     return out;
+  }
+
+  function publicTranslate(value) {
+    return lang === 'en' ? translateString(value) : value;
   }
 
   function translateAttribute(value, element) {
@@ -939,7 +944,7 @@
   global.CloudFerryI18n = {
     get lang() { return lang; },
     setLang,
-    translate: translateString,
+    translate: publicTranslate,
     translateAttribute,
     format: translateTemplate,
     translateWithData,

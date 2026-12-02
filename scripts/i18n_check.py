@@ -214,6 +214,31 @@ def run(browser, base: str) -> list[str]:
     audit(page, "pause toast", failures)
     page.close()
 
+    # The public localization API must be a no-op in Russian: only interpolate.
+    page = browser.new_page(viewport=VIEWPORT)
+    open_preview(page, base, "/preview.html?shot=downloads&freeze=1&lang=ru")
+    ru_templates = page.evaluate(
+        """() => {
+          const t = window.CloudFerryI18n;
+          return [
+            t.format('Выбрана вся папка «{name}»', {name: 'Фото'}),
+            t.translate('Идёт скачивание: Настройки'),
+            t.translateWithData('Скачивание приостановлено. Настройки · /downloads/test', ['Настройки', '/downloads/test']),
+          ];
+        }"""
+    )
+    expected_ru = [
+        "Выбрана вся папка «Фото»",
+        "Идёт скачивание: Настройки",
+        "Скачивание приостановлено. Настройки · /downloads/test",
+    ]
+    if ru_templates != expected_ru:
+        failures.append(f"RU templates: {ru_templates!r}, expected {expected_ru!r}")
+    audit_ru = page.evaluate("() => document.documentElement.lang")
+    if audit_ru != "ru":
+        failures.append(f"RU templates: lang={audit_ru!r}")
+    page.close()
+
     # Setup / QR / WebDAV / manual.
     page = browser.new_page(viewport=VIEWPORT)
     open_preview(page, base, "/preview.html?shot=connect&freeze=1&lang=en#/setup")
