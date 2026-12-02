@@ -6055,7 +6055,8 @@ function showToast(options = {}) {
   const { type = 'info', action = null, id = '', persistent, userData = null } = options || {};
   let { title, message = '' } = options || {};
   if (Array.isArray(userData) && userData.length) {
-    title = translateWithData(title, userData);
+    // The title is UI text; a folder named like the title must not mask it.
+    title = translateText(title);
     message = translateWithData(message, userData);
   }
   /* Пока открыт диалог флоу, тост показываем внутри него: #toasts снаружи

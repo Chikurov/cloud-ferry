@@ -239,6 +239,21 @@ def run(browser, base: str) -> list[str]:
         failures.append(f"RU templates: lang={audit_ru!r}")
     page.close()
 
+    # A user name matching a UI word must not mask the toast title.
+    page = browser.new_page(viewport=VIEWPORT)
+    open_preview(page, base, "/preview.html?shot=downloads&freeze=1&lang=en")
+    page.evaluate(
+        """() => showToast({
+          type: 'warn',
+          title: 'Скачивание приостановлено',
+          message: 'Скачивание · /downloads/test',
+          userData: ['Скачивание'],
+        })"""
+    )
+    expect_text(page, "#toasts .toast-title", "Download paused", "toast title", failures)
+    expect_contains(page, "#toasts .toast-message", "Скачивание · /downloads/test", "toast user data", failures)
+    page.close()
+
     # Setup / QR / WebDAV / manual.
     page = browser.new_page(viewport=VIEWPORT)
     open_preview(page, base, "/preview.html?shot=connect&freeze=1&lang=en#/setup")
