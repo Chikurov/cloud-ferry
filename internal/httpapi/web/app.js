@@ -336,17 +336,14 @@ function translateTemplate(template, values) {
     Object.prototype.hasOwnProperty.call(values, key) ? String(values[key]) : match) : String(template || '');
 }
 
-function sourceIsUserData(job) {
-  const paths = [...jobSourcePaths(job), ...jobSourceFiles(job)];
-  return !job.excludedFolders?.length && paths.length === 1;
-}
-
 function translateSourceLabel(value) {
   return /^(Папок:|Отдельных файлов:|Весь диск)/.test(value) ? translateText(value) : value;
 }
 
 function jobToastUserData(job) {
-  return [displayPath(job.dest), ...(sourceIsUserData(job) ? [jobSourceLabel(job)] : [])];
+  // jobSourceLabel is a UI counter ("Folders: 1"), not user data. Only the
+  // destination path must be protected from translation.
+  return [displayPath(job.dest)];
 }
 
 function translateText(value) {

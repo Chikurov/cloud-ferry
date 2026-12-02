@@ -337,6 +337,26 @@ def run(browser, base: str) -> list[str]:
         failures.append(f"multi-source toast: expected counter toast, got {toasts!r}")
     audit(page, "multi-source toast", failures)
 
+    # One-folder toast must translate the counter while preserving the path.
+    page.evaluate("() => document.querySelectorAll('#toasts .toast').forEach((el) => el.remove())")
+    page.evaluate(
+        """() => {
+          const job = window.__CF_DEMO__.jobs[1];
+          job.sourcePaths = ['Photos'];
+          job.sourceFiles = [];
+          job.excludedFolders = [];
+          job.dest = '/downloads/Photos';
+          job.status = 'canceled';
+        }"""
+    )
+    page.wait_for_timeout(3200)
+    one_toasts = page.locator("#toasts .toast").all_inner_texts()
+    if not any("Folders: 1 · /downloads/Photos" in text for text in one_toasts):
+        failures.append(f"one-folder toast: expected translated counter, got {one_toasts!r}")
+    if any("Папок: 1" in text for text in one_toasts):
+        failures.append(f"one-folder toast: counter was protected as user data: {one_toasts!r}")
+    audit(page, "one-folder toast", failures)
+
     # Whole-disk job title is UI + quoted exclusions and also translates.
     page.evaluate(
         """() => {
