@@ -1088,7 +1088,7 @@ func (m *Manager) launchQueuedWith(ctx context.Context, job store.Job, ignoreExi
 	defer m.endLaunch(job.ID)
 
 	if err := m.establishLaunchExecuteID(ctx, job); err != nil {
-		m.markFailed(job.ID, job.Group, err)
+		m.markLocalLaunchFailure(job.ID, job.Group, err)
 		return err
 	}
 	rcloneJobID, executeID, err := m.launch(ctx, job, ignoreExisting, immutable)
@@ -1097,7 +1097,7 @@ func (m *Manager) launchQueuedWith(ctx context.Context, job store.Job, ignoreExi
 		// confirmed refusal, not an uncertain launch; do not block the
 		// destination after the user frees space.
 		if errors.Is(err, ErrNoSpace) || errors.Is(err, ErrDiskUnknown) {
-			m.markFailed(job.ID, job.Group, err)
+			m.markLocalLaunchFailure(job.ID, job.Group, err)
 			return err
 		}
 		// A transport error may mean rclone accepted sync/copy but the answer
@@ -1368,6 +1368,51 @@ func (m *Manager) markRunning(id, group string, rcloneJobID int64, executeID str
 		return ErrConflict
 	}
 	return nil
+}
+
+// markLocalLaunchFailure settles an attempt that failed before sync/copy was
+// sent. If Stop landed during the check, the record is already stopping and
+// must be canceled, not left uncertain: no engine request exists.
+func (m *Manager) markLocalLaunchFailure(id, group string, cause error) {
+	m.resetStatusError(id)
+	raw := cause.Error()
+	log.Printf("jobs: job %s failed before launch: %s", id, raw)
+	updated := false
+	if err := m.store.UpdateJob(id, func(j *store.Job) bool {
+		if j.Group != group || (j.Status != store.StatusQueued && j.Status != store.StatusStopping) {
+			return false
+		}
+		stopping := j.Status == store.StatusStopping
+		j.LaunchUncertain = false
+		j.LaunchAnchorConfirmed = false
+		j.LaunchExecuteID = ""
+		j.IdempotencyKey = ""
+		j.FinishedAt = time.Now().UTC()
+		if stopping {
+			j.Status = store.StatusCanceled
+			j.Error = ""
+			j.ErrorTitle = ""
+			j.ErrorAdvice = ""
+			j.ErrorDetail = ""
+		} else {
+			j.Status = store.StatusFailed
+			explanation := humanize.Explain(raw)
+			j.Error = "Не удалось начать скачивание."
+			if explanation.Title != "" {
+				j.Error = explanation.Title
+			}
+			j.ErrorTitle = explanation.Title
+			j.ErrorAdvice = explanation.Advice
+			j.ErrorDetail = raw
+		}
+		updated = true
+		return true
+	}); err != nil {
+		log.Printf("jobs: mark %s local launch failure: %v", id, err)
+	}
+	if updated {
+		m.releaseSpace(id, group)
+	}
 }
 
 // markFailed records a launch failure whose engine job is confirmed stopped:

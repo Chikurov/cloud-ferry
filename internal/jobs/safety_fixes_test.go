@@ -744,3 +744,40 @@ func TestNoSpaceFailureDoesNotBlockRetry(t *testing.T) {
 		t.Fatalf("retry after freeing space: %v", err)
 	}
 }
+
+// Stop may land while the local space check is running. Since sync/copy was
+// never sent, the pause must settle immediately and release the destination.
+func TestStopDuringLocalSpaceFailureCancelsWithoutBlock(t *testing.T) {
+	manager, fake, st := newTestManager(t)
+	account := store.Account{ID: "a1", Remote: "cf_a1"}
+	var stopped bool
+	manager.diskUsage = func(string) (uint64, uint64, error) {
+		jobs := st.Jobs()
+		if len(jobs) == 1 {
+			if _, err := manager.Stop(context.Background(), jobs[0].ID); err != nil {
+				t.Errorf("stop during disk check: %v", err)
+			}
+			stopped = true
+		}
+		return 0, 0, nil
+	}
+	manager.deviceKey = func(string) (string, error) { return "vol", nil }
+	job, err := manager.Start(context.Background(), account, Source{ExpectedBytes: 1}, "/downloads/stop-nospace", "copy")
+	if err == nil || !errors.Is(err, ErrNoSpace) {
+		t.Fatalf("start: err = %v, want ErrNoSpace", err)
+	}
+	if !stopped {
+		t.Fatal("test did not stop during the space check")
+	}
+	stored, _ := st.Job(job.ID)
+	if stored.Status != store.StatusCanceled || stored.LaunchUncertain {
+		t.Fatalf("stored = %+v, want canceled without uncertainty", stored)
+	}
+	manager.diskUsage = func(string) (uint64, uint64, error) { return 1000, 1000, nil }
+	if _, err := manager.Start(context.Background(), account, Source{ExpectedBytes: 1}, "/downloads/stop-nospace", "copy"); err != nil {
+		t.Fatalf("start after freeing space: %v", err)
+	}
+	if fake.count("sync/copy") != 1 {
+		t.Fatalf("sync/copy calls = %d, want only the retry", fake.count("sync/copy"))
+	}
+}
