@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"errors"
 	"net/http"
 	"strings"
 	"sync"
@@ -466,7 +465,7 @@ func TestCreateJobConflictNamesKeyField(t *testing.T) {
 func TestFailedLaunchRetrySucceedsAfterEngineRecovers(t *testing.T) {
 	server, st, engine := newTestServer(t)
 	accountID := createTestAccount(t, server)
-	engine.setError("sync/copy", errors.New("engine refused the transfer"))
+	engine.setError("sync/copy", &rc.APIError{Method: "sync/copy", Status: http.StatusInternalServerError, Body: "engine refused the transfer"})
 	body := map[string]any{
 		"accountId": accountID, "sourcePath": "Фото", "destPath": testDownload("/downloads/retry"), "mode": "copy",
 	}

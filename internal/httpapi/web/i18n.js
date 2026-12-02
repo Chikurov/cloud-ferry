@@ -429,6 +429,8 @@
     'Диск этой загрузки отключён.': 'The disk for this download is disconnected.',
     'Не удалось подтвердить, что прошлая попытка остановлена. Проверьте связь с движком и повторите.': 'Could not confirm that the previous attempt was stopped. Check the engine connection and try again.',
     'Не удалось проверить, все ли файлы скачались': 'Could not verify that all files were downloaded',
+    'Скачивание не подтверждено': 'Download not confirmed',
+    'Папка остаётся занятой, пока движок не подтвердит остановку. Дождитесь восстановления связи или перезапуска движка.': 'The folder stays reserved until the engine confirms the stop. Wait for the connection to recover or the engine to restart.',
     'Скачались не все файлы': 'Not all files were downloaded',
     'Проверено только по размеру': 'Checked by size only',
     'Проверено только по размеру: облако не предоставляет хеши. Содержимое файлов не сверялось.': 'Checked by size only: the cloud provides no hashes. File contents were not compared.',

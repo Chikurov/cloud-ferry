@@ -55,7 +55,7 @@ function renderJobList(jobs) {
       row.dataset.status = job.status;
       /* Пока идёт проверка или подтверждение остановки, повторных действий
          нет: Resume для этих статусов сервер всё равно отклонит. */
-      button.hidden = job.status === 'verifying' || job.status === 'stopping';
+      button.hidden = job.status === 'verifying' || job.status === 'stopping' || (failed && job.launchUncertain);
       button.dataset.id = job.id;
       button.dataset.action = done ? 'dismiss-job'
         : partialDiffers ? 'change-dest'
@@ -67,7 +67,7 @@ function renderJobList(jobs) {
          aria-busy честно говорит, что запуск ещё не завершён. */
       button.setAttribute('aria-busy', job.status === 'queued' ? 'true' : 'false');
       const change = row.querySelector('.destination-link');
-      change.hidden = !paused || job.mode === 'sync';
+      change.hidden = !paused || job.mode === 'sync' || !!job.launchUncertain;
       change.dataset.id = job.id;
       const error = row.querySelector('.job-error');
       error.hidden = !(failed || partial || !!job.warning);

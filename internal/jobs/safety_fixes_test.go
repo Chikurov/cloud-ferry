@@ -628,3 +628,23 @@ func TestFinishedRecordedJobDoesNotHideRunningSibling(t *testing.T) {
 		t.Fatalf("findAttempt = %+v, found=%v; want the running sibling", status, found)
 	}
 }
+
+// Even after repeated empty scans on the same rclone instance, an uncertain
+// launch must stay blocked; a later job is still possible.
+func TestUncertainLaunchStaysBlockedAfterRepeatedEmptyScans(t *testing.T) {
+	manager, fake, st := newTestManager(t)
+	fake.errors = map[string]error{"sync/copy": errors.New("connection reset while launching")}
+	fake.responses["job/list"] = map[string]any{"executeId": "same-engine", "jobids": []int{}}
+	_, _ = manager.Start(context.Background(), store.Account{ID: "a1", Remote: "cf_a1"}, Source{ExpectedBytes: 1}, "/downloads/late", "copy")
+	jobs := st.Jobs()
+	if len(jobs) != 1 || !jobs[0].LaunchUncertain {
+		t.Fatalf("jobs = %+v, want one uncertain launch", jobs)
+	}
+	for i := 0; i < 3; i++ {
+		manager.Poll(context.Background())
+	}
+	stored, _ := st.Job(jobs[0].ID)
+	if !stored.LaunchUncertain {
+		t.Fatalf("uncertain launch was released after empty scans: %+v", stored)
+	}
+}

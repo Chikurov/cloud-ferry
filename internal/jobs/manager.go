@@ -353,10 +353,6 @@ type Options struct {
 	// transfer. A check that cannot finish in time lands in partial: an
 	// unverified transfer must never be reported as done.
 	VerifyTimeout time.Duration
-	// StopConfirmDelay is the pause between two empty group scans. A transport
-	// error on sync/copy can arrive before rclone has created the job, so one
-	// empty job/list answer is not proof that the attempt is stopped.
-	StopConfirmDelay time.Duration
 }
 
 func (o Options) withDefaults() Options {
@@ -377,9 +373,6 @@ func (o Options) withDefaults() Options {
 	}
 	if o.VerifyTimeout <= 0 {
 		o.VerifyTimeout = 2 * time.Hour
-	}
-	if o.StopConfirmDelay <= 0 {
-		o.StopConfirmDelay = time.Second
 	}
 	return o
 }
@@ -471,7 +464,7 @@ func (m *Manager) Recover() error {
 		// makes the record safe to retry. A store or engine failure on one
 		// record must not leave the rest of the history unreconciled.
 		if job.LaunchUncertain && job.RcloneJobID == 0 {
-			stopped, err := m.confirmAttemptStopped(ctx, job)
+			stopped, err := m.confirmLaunchUncertain(ctx, job)
 			if err != nil || !stopped {
 				log.Printf("jobs: recover %s: cannot confirm the group is stopped: %v", job.ID, err)
 				if markErr := m.markLaunchUncertain(job.ID, job.Group); markErr != nil {
@@ -951,6 +944,7 @@ func (m *Manager) ResumeTo(ctx context.Context, id, destination string) (store.J
 			j.RcloneJobID = 0
 			j.ExecuteID = ""
 			j.LaunchUncertain = false
+			j.LaunchExecuteID = ""
 			j.Error = ""
 			j.ErrorTitle = ""
 			j.ErrorAdvice = ""
@@ -1074,18 +1068,21 @@ func (m *Manager) launchQueuedWith(ctx context.Context, job store.Job, ignoreExi
 
 	defer m.endLaunch(job.ID)
 
+	m.captureLaunchExecuteID(ctx, job)
 	rcloneJobID, executeID, err := m.launch(ctx, job, ignoreExisting, immutable)
 	if err != nil {
-		// The answer may have been lost after rclone accepted the call, so the
-		// engine job may be running. A successful stopgroup call is not enough:
-		// the job may still be draining. Only a confirmed missing/finished
-		// attempt lets the record look failed and a retry start again.
+		// A transport error may mean rclone accepted sync/copy but the answer
+		// was lost. There is no timer that can prove the request is gone: keep
+		// the destination blocked until the group is observed finishing or the
+		// rclone instance changes. A clear API error is different: the engine
+		// answered, so the normal stop confirmation is safe.
+		if rc.IsUnavailable(err) {
+			_ = m.stopGroupAttempt(ctx, job.Group)
+			m.markUncertainFailed(job.ID, job.Group, err)
+			return err
+		}
 		stopped, stopErr := m.confirmAttemptStopped(ctx, job)
 		if stopErr == nil && stopped {
-			// markFailed clears the marker itself when it can persist the
-			// failure. If the record was already terminal (Stop won), the
-			// helper below drops the marker; if the store refuses the write,
-			// the marker stays so no retry can replay the attempt.
 			m.markFailed(job.ID, job.Group, err)
 			m.clearLaunchUncertainIfTerminal(job.ID, job.Group)
 		} else {
@@ -1371,7 +1368,7 @@ func (m *Manager) markFailedWithUncertainty(id, group string, cause error, uncer
 		j.ErrorAdvice = explanation.Advice
 		if uncertain && j.ErrorTitle == "" {
 			j.ErrorTitle = "Скачивание не подтверждено"
-			j.ErrorAdvice = "Проверьте связь с движком и нажмите «Продолжить», чтобы проверить остановку."
+			j.ErrorAdvice = "Папка остаётся занятой, пока движок не подтвердит остановку. Дождитесь восстановления связи или перезапуска движка."
 		}
 		j.ErrorDetail = raw
 		j.FinishedAt = time.Now().UTC()
@@ -1412,34 +1409,59 @@ func (m *Manager) confirmAttemptStopped(ctx context.Context, job store.Job) (boo
 	if err := m.stopAttemptGroup(ctx, job); err != nil {
 		return false, err
 	}
-	stopped, status, err := m.probeAttemptStopped(ctx, job)
+	stopped, _, err := m.probeAttemptStopped(ctx, job)
 	if err != nil {
 		return false, err
 	}
-	if stopped {
-		if status.Finished {
-			return true, nil
-		}
-		// An empty group immediately after a failed launch may mean that
-		// rclone has not created the job yet. Wait and scan once more before
-		// releasing the destination or its space reservation.
-		if m.opts.StopConfirmDelay > 0 {
-			timer := time.NewTimer(m.opts.StopConfirmDelay)
-			defer timer.Stop()
-			select {
-			case <-ctx.Done():
-				return false, ctx.Err()
-			case <-timer.C:
-			}
-			stopped, status, err = m.probeAttemptStopped(ctx, job)
-			if err != nil {
-				return false, err
-			}
-			return stopped, nil
-		}
-		return true, nil
+	return stopped, nil
+}
+
+// confirmLaunchUncertain is the only safe settlement for a lost sync/copy
+// response. An empty job/list is not proof: rclone can create the job after
+// the check. The group is released only when a job is observed finishing, or
+// when the rclone instance changed (the instance that received the request no
+// longer exists).
+func (m *Manager) confirmLaunchUncertain(ctx context.Context, job store.Job) (bool, error) {
+	ctx = context.WithoutCancel(ctx)
+	if err := m.stopAttemptGroup(ctx, job); err != nil {
+		return false, err
 	}
-	return false, nil
+	status, found, err := m.findAttempt(ctx, job)
+	if err != nil {
+		return false, err
+	}
+	if found {
+		return status.Finished, nil
+	}
+	if job.LaunchExecuteID == "" {
+		return false, nil
+	}
+	list, err := m.listJobs(ctx)
+	if err != nil {
+		return false, err
+	}
+	if list.ExecuteID == "" || list.ExecuteID == job.LaunchExecuteID {
+		return false, nil
+	}
+	// A new rclone instance cannot create a job from the old request.
+	return true, nil
+}
+
+// captureLaunchExecuteID records the engine instance before sync/copy. It is
+// best effort: when the engine cannot answer, an uncertain launch stays
+// blocked until a future request can prove an instance change.
+func (m *Manager) captureLaunchExecuteID(ctx context.Context, job store.Job) {
+	list, err := m.listJobs(ctx)
+	if err != nil || list.ExecuteID == "" {
+		return
+	}
+	_ = m.store.UpdateJob(job.ID, func(j *store.Job) bool {
+		if j.Group != job.Group || j.Status != store.StatusQueued {
+			return false
+		}
+		j.LaunchExecuteID = list.ExecuteID
+		return true
+	})
 }
 
 // stopGroup asks rclone to stop every running job of one attempt. rclone
@@ -1491,7 +1513,7 @@ func (m *Manager) markLaunchUncertain(id, group string) error {
 // the marker. Only a confirmed stop resolves the record; a transport or engine
 // error leaves it blocked.
 func (m *Manager) resolveLaunchUncertain(ctx context.Context, job store.Job) (bool, error) {
-	stopped, err := m.confirmAttemptStopped(ctx, job)
+	stopped, err := m.confirmLaunchUncertain(ctx, job)
 	if err != nil {
 		return false, err
 	}
@@ -1515,12 +1537,50 @@ func (m *Manager) resolveLaunchUncertain(ctx context.Context, job store.Job) (bo
 	return true, nil
 }
 
+// settleUncertainJob releases a terminal uncertain launch only after the
+// group is observed finished or the rclone instance changed. An empty same-
+// instance scan deliberately leaves it blocked.
+func (m *Manager) settleUncertainJob(ctx context.Context, job store.Job) bool {
+	settled, err := m.confirmLaunchUncertain(ctx, job)
+	if err != nil {
+		log.Printf("jobs: settle uncertain launch %s: %v", job.ID, err)
+		return false
+	}
+	if !settled {
+		// The engine is reachable but cannot prove the launch is gone. Keep
+		// the destination blocked; this is not an engine outage.
+		return true
+	}
+	updated := false
+	if err := m.store.UpdateJob(job.ID, func(j *store.Job) bool {
+		if j.Group != job.Group || !j.LaunchUncertain {
+			return false
+		}
+		j.LaunchUncertain = false
+		updated = true
+		return true
+	}); err != nil {
+		log.Printf("jobs: clear uncertain launch %s: %v", job.ID, err)
+		return false
+	}
+	if updated {
+		m.releaseSpace(job.ID, job.Group)
+	}
+	return true
+}
+
 // Poll refreshes every running job once. It reports whether rclone answered
 // every status request: false means the engine is unreachable, so Run backs off
 // instead of hammering a socket that is still starting.
 func (m *Manager) Poll(ctx context.Context) bool {
 	reachable := true
 	for _, job := range m.store.Jobs() {
+		if job.LaunchUncertain && job.Status != store.StatusQueued && job.Status != store.StatusStopping {
+			if !m.settleUncertainJob(ctx, job) {
+				reachable = false
+			}
+			continue
+		}
 		if job.Status == store.StatusStopping {
 			if !m.pollStopping(ctx, job) {
 				reachable = false
@@ -1556,7 +1616,7 @@ func (m *Manager) Poll(ctx context.Context) bool {
 // window was lost, then settles it as failed. A failed stop keeps the record
 // queued+uncertain and blocks the destination until a later poll succeeds.
 func (m *Manager) settleAbandonedLaunch(ctx context.Context, job store.Job) bool {
-	stopped, err := m.confirmAttemptStopped(ctx, job)
+	stopped, err := m.confirmLaunchUncertain(ctx, job)
 	if err != nil || !stopped {
 		log.Printf("jobs: poll %s: cannot confirm the abandoned launch is stopped: %v", job.ID, err)
 		return false

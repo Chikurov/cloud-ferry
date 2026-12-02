@@ -184,6 +184,29 @@ func (m *Manager) markCanceled(job store.Job, detail string) {
 // while the engine is unreachable or the job still runs; only confirmed absence
 // (or a finished result) settles it.
 func (m *Manager) pollStopping(ctx context.Context, job store.Job) bool {
+	if job.LaunchUncertain {
+		settled, err := m.confirmLaunchUncertain(ctx, job)
+		if err != nil || !settled {
+			return false
+		}
+		status, found, err := m.findAttempt(ctx, job)
+		if err != nil {
+			return false
+		}
+		if found && status.Finished {
+			if status.Success {
+				m.finalize(job, status)
+			} else {
+				m.markCanceled(job, status.Error)
+			}
+			return true
+		}
+		if !found {
+			m.markCanceled(job, "")
+			return true
+		}
+		return true
+	}
 	if job.Group != "" {
 		if err := m.stopGroup(ctx, job.Group); err != nil {
 			log.Printf("jobs: poll %s: cannot confirm the stop: %v", job.ID, err)

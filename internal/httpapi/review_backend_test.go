@@ -3,6 +3,8 @@ package httpapi
 import (
 	"errors"
 	"net/http"
+
+	"cloudferry/internal/rc"
 	"strings"
 	"testing"
 	"time"
@@ -15,7 +17,7 @@ import (
 func TestReviewFailedLaunchIsRetriedWithSameKey(t *testing.T) {
 	server, st, engine := newTestServer(t)
 	accountID := createTestAccount(t, server)
-	engine.setError("sync/copy", errors.New("engine refused the transfer"))
+	engine.setError("sync/copy", &rc.APIError{Method: "sync/copy", Status: http.StatusInternalServerError, Body: "engine refused the transfer"})
 	body := map[string]any{
 		"accountId": accountID, "sourcePath": "Фото", "destPath": testDownload("/downloads/retry"), "mode": "copy",
 	}

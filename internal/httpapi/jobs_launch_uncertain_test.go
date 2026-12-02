@@ -44,7 +44,10 @@ func TestCreateJobUncertainLaunchIsConflict(t *testing.T) {
 		t.Fatalf("sync/copy calls = %d, want 1 while the launch is uncertain", calls)
 	}
 
-	// Resume is the confirmed way to resolve the unconfirmed attempt.
+	// Resume is the confirmed way to resolve the unconfirmed attempt: prove
+	// that the rclone instance that received the launch is gone.
+	fakeSetLaunchExecute(t, st, jobID, "old-engine")
+	engine.setResponse("job/list", map[string]any{"executeId": "new-engine"})
 	engine.setError("job/stopgroup", nil)
 	engine.setError("sync/copy", nil)
 	resp, resumed := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs/"+jobID+"/resume", nil)
@@ -60,5 +63,15 @@ func TestCreateJobUncertainLaunchIsConflict(t *testing.T) {
 	}
 	if calls := engine.count("sync/copy"); calls != 2 {
 		t.Fatalf("sync/copy calls = %d, want one new attempt", calls)
+	}
+}
+
+func fakeSetLaunchExecute(t *testing.T, st *store.Store, jobID, executeID string) {
+	t.Helper()
+	if err := st.UpdateJob(jobID, func(job *store.Job) bool {
+		job.LaunchExecuteID = executeID
+		return true
+	}); err != nil {
+		t.Fatalf("set launch execute id: %v", err)
 	}
 }

@@ -121,7 +121,11 @@ type Job struct {
 	// While it is set, the record may stand for a live engine job, so a new
 	// transfer into the same destination must not start. Older state files do
 	// not carry the field and read it as false.
-	LaunchUncertain bool   `json:"launchUncertain,omitempty"`
+	LaunchUncertain bool `json:"launchUncertain,omitempty"`
+	// LaunchExecuteID is the rclone instance that received sync/copy. If the
+	// engine later reports another instance, the old request cannot still
+	// create a job, so an uncertain launch can be released safely.
+	LaunchExecuteID string `json:"launchExecuteId,omitempty"`
 	Error           string `json:"error,omitempty"`
 	ErrorTitle      string `json:"errorTitle,omitempty"`
 	ErrorAdvice     string `json:"errorAdvice,omitempty"`

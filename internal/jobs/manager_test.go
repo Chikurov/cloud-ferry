@@ -168,7 +168,7 @@ func newTestManager(t *testing.T) (*Manager, *fakeRC, *store.Store) {
 		"operations/stat":  map[string]any{"item": map[string]any{"IsDir": true}},
 		"operations/check": map[string]any{"hashType": "md5", "match": []string{}, "differ": []string{}, "missingOnDst": []string{}, "error": []string{}},
 	}}
-	return NewManager(st, fake, Options{Transfers: 4, StopConfirmDelay: 10 * time.Millisecond}), fake, st
+	return NewManager(st, fake, Options{Transfers: 4}), fake, st
 }
 
 // waitJobStatus waits for the asynchronous destination check (or any other

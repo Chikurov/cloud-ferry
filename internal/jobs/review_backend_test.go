@@ -17,7 +17,7 @@ import (
 // with the failed record.
 func TestReviewStartRetriesAfterLaunchFailure(t *testing.T) {
 	manager, fake, st := newTestManager(t)
-	fake.errors = map[string]error{"sync/copy": errors.New("rclone refused the transfer")}
+	fake.errors = map[string]error{"sync/copy": &rc.APIError{Method: "sync/copy", Status: http.StatusInternalServerError, Body: "rclone refused the transfer"}}
 	account := store.Account{ID: "a1", Remote: "cf_a1"}
 	start := func() (store.Job, bool, error) {
 		return manager.StartIdempotent(context.Background(), account, Source{Path: "фото"}, "/downloads/x", "copy", "retry-key-1")

@@ -112,7 +112,9 @@ func TestStopWhileLaunchInFlightStopsOrphanTransfer(t *testing.T) {
 	queued := store.Job{
 		ID: "j1", Status: store.StatusQueued, Source: "cf_a1:",
 		Dest: "/downloads/x", Group: "migrate/j1", CreatedAt: time.Now().UTC(),
+		LaunchExecuteID: "old-engine",
 	}
+	fake.responses["job/list"] = map[string]any{"executeId": "old-engine"}
 	if err := st.AddJob(queued); err != nil {
 		t.Fatalf("add job: %v", err)
 	}
@@ -132,6 +134,7 @@ func TestStopWhileLaunchInFlightStopsOrphanTransfer(t *testing.T) {
 	if stopErr != nil {
 		t.Fatalf("stop during launch: %v", stopErr)
 	}
+	fake.responses["job/list"] = map[string]any{"executeId": "new-engine"}
 	// The orphan is stopped by its attempt group; the poll loop then confirms
 	// that no job of the group is left and cancels the record.
 	if !manager.Poll(context.Background()) {
