@@ -21,7 +21,7 @@ Pick individual files or the entire disk with exclusions. Connect multiple accou
 
 The interface is available in English and Russian; choose the language in Settings.
 
-On a new download, files that already exist in the destination are skipped. When a task is resumed, changed files may be updated. For parallel downloads, choose separate destination folders that are not nested inside each other.
+On a new download, files that already exist in the destination are skipped. A resume adds missing files; it never overwrites an existing file whose contents differ. Such a task is shown as **Completed with skips**, and you can retry it or choose another folder. For parallel downloads, choose separate destination folders that are not nested inside each other.
 
 [User guide (Russian)](docs/USER-GUIDE.md) · [Development (Russian)](docs/DEVELOPMENT.md) · [Report an issue](https://github.com/Chikurov/cloud-ferry/issues) · [MIT](LICENSE)
 

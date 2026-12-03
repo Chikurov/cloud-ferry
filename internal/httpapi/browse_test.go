@@ -27,6 +27,7 @@ func newRootedServer(t *testing.T, roots []string, downloads string) (*Server, *
 	engine := &fakeEngine{errors: map[string]error{}, responses: map[string]any{
 		"sync/copy":        map[string]any{"jobid": 11},
 		"sync/sync":        map[string]any{"jobid": 12},
+		"job/list":         map[string]any{"executeId": "test-engine"},
 		"operations/about": map[string]any{"total": 1000, "used": 400, "free": 600},
 		"operations/list":  map[string]any{"list": []map[string]any{{"Name": "Фото", "IsDir": true}, {"Name": "Файл.txt", "IsDir": false}}},
 		"operations/size":  map[string]any{"count": 10, "bytes": 1000},

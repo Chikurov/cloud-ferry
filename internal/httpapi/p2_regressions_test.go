@@ -616,8 +616,15 @@ func TestMissingRcloneSocketIsEngineFailure(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("add running job: %v", err)
 	}
+	// Stop is accepted before the engine confirms it: with no socket the record
+	// stays stopping and is polled later, so the request is 200, not 502.
 	resp, body = doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs/running/stop", nil)
-	assertEngineFailure("stop", resp, body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("stop: status = %d, body = %v, want 200", resp.StatusCode, body)
+	}
+	if body["status"] != store.StatusStopping {
+		t.Fatalf("stop: status = %v, want stopping", body["status"])
+	}
 
 	if err := st.AddJob(store.Job{
 		ID: "paused", AccountID: "acc", Source: "cf_x:", Dest: filepath.Join(root, "resume"),

@@ -3495,6 +3495,8 @@ body:has(dialog[open]) { overflow: hidden; }
 /* Пауза — не ошибка, но прогресс уже не растёт. */
 .job-row:is([data-status="interrupted"],[data-status="canceled"]) .progress > i { opacity:.55; }
 .job-error { font-size:var(--text-sm); color:var(--err); }
+.job-error.is-warning { color:var(--muted); }
+.job-error-counts { display:block; margin-top:4px; font-variant-numeric:tabular-nums; }
 .source-bar { flex-wrap:wrap; }
 .disk-toggle { display:inline-flex; align-items:center; gap:8px; order:-1; min-height:44px; font-size:var(--text-md); cursor:pointer; }
 .disk-toggle input[type="checkbox"] { appearance:auto; width:18px; height:18px; min-height:0; padding:0; margin:0; accent-color:var(--accent); }

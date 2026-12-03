@@ -12,7 +12,14 @@ import (
 // postCreateJobRaw posts one job and reports what a test observes. It takes no
 // *testing.T so a goroutine can use it: only the test goroutine may fail a test.
 func postCreateJobRaw(client *http.Client, url string, body map[string]any, headers map[string]string) (int, http.Header, map[string]any, error) {
-	payload, err := json.Marshal(body)
+	copied := make(map[string]any, len(body)+1)
+	for key, value := range body {
+		copied[key] = value
+	}
+	if _, exists := copied["expectedBytes"]; !exists {
+		copied["expectedBytes"] = 1
+	}
+	payload, err := json.Marshal(copied)
 	if err != nil {
 		return 0, nil, nil, err
 	}

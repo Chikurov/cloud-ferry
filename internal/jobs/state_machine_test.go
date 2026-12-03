@@ -29,6 +29,7 @@ func TestLostLaunchAnswerBlocksSecondWriterUntilConfirmedStop(t *testing.T) {
 		"sync/copy":     errEngineGone,
 		"job/stopgroup": errEngineGone,
 	}
+	fake.responses["job/list"] = map[string]any{"executeId": "old-engine"}
 	start := func(key string) (store.Job, bool, error) {
 		return manager.StartIdempotent(context.Background(), account, Source{Path: "фото"}, "/downloads/x", "copy", key)
 	}
@@ -73,6 +74,7 @@ func TestLostLaunchAnswerBlocksSecondWriterUntilConfirmedStop(t *testing.T) {
 	// one new attempt and the uncertainty is cleared.
 	delete(fake.errors, "job/stopgroup")
 	delete(fake.errors, "sync/copy")
+	fake.responses["job/list"] = map[string]any{"executeId": "new-engine"}
 	resumed, err := manager.Resume(context.Background(), first.ID)
 	if err != nil {
 		t.Fatalf("resume after confirmed stop: %v", err)
@@ -90,7 +92,7 @@ func TestLostLaunchAnswerBlocksSecondWriterUntilConfirmedStop(t *testing.T) {
 func TestConfirmedLaunchFailureAllowsRetry(t *testing.T) {
 	manager, fake, st := newTestManager(t)
 	account := store.Account{ID: "a1", Remote: "cf_a1"}
-	fake.errors = map[string]error{"sync/copy": errors.New("engine refused the transfer")}
+	fake.errors = map[string]error{"sync/copy": &rc.APIError{Method: "sync/copy", Status: http.StatusInternalServerError, Body: "engine refused the transfer"}}
 	start := func() (store.Job, bool, error) {
 		return manager.StartIdempotent(context.Background(), account, Source{Path: "фото"}, "/downloads/y", "copy", "confirmed-key-1")
 	}
@@ -128,10 +130,11 @@ func TestConfirmedLaunchFailureAllowsRetry(t *testing.T) {
 func TestRecoverStopsQueuedAttemptAndAllowsRetry(t *testing.T) {
 	manager, fake, st := newTestManager(t)
 	account := store.Account{ID: "a1", Remote: "cf_a1"}
+	fake.responses["job/list"] = map[string]any{"executeId": "new-engine"}
 	if err := st.AddJob(store.Job{
 		ID: "stale", AccountID: account.ID, IdempotencyKey: "queued-key-1",
 		Source: "cf_a1:/фото", Dest: "/downloads/x", Mode: "copy",
-		Status: store.StatusQueued, Group: "migrate/stale", LaunchUncertain: true,
+		Status: store.StatusQueued, Group: "migrate/stale", LaunchUncertain: true, LaunchExecuteID: "old-engine",
 		CreatedAt: time.Now().UTC(),
 	}); err != nil {
 		t.Fatalf("add job: %v", err)
@@ -140,6 +143,8 @@ func TestRecoverStopsQueuedAttemptAndAllowsRetry(t *testing.T) {
 	if err := manager.Recover(); err != nil {
 		t.Fatalf("recover: %v", err)
 	}
+	fake.responses["job/list"] = map[string]any{"executeId": "newer-engine"}
+	_ = manager.Poll(context.Background())
 	stored, _ := st.Job("stale")
 	if stored.Status != store.StatusInterrupted || stored.LaunchUncertain {
 		t.Fatalf("recovered = %+v, want interrupted without uncertainty", stored)
@@ -170,10 +175,12 @@ func TestRecoverUnconfirmedStopBlocksUntilEngineReturns(t *testing.T) {
 	manager, fake, st := newTestManager(t)
 	account := store.Account{ID: "a1", Remote: "cf_a1"}
 	fake.errors = map[string]error{"job/stopgroup": errEngineGone}
+	fake.responses["job/list"] = map[string]any{"executeId": "old-engine"}
 	if err := st.AddJob(store.Job{
 		ID: "blocked", AccountID: account.ID, IdempotencyKey: "blocked-key-1",
 		Source: "cf_a1:/фото", Dest: "/downloads/z", Mode: "copy",
 		Status: store.StatusQueued, Group: "migrate/blocked", CreatedAt: time.Now().UTC(),
+		LaunchUncertain: true, LaunchExecuteID: "old-engine",
 	}); err != nil {
 		t.Fatalf("add job: %v", err)
 	}
@@ -200,6 +207,10 @@ func TestRecoverUnconfirmedStopBlocksUntilEngineReturns(t *testing.T) {
 	}
 
 	delete(fake.errors, "job/stopgroup")
+	fake.responses["job/list"] = map[string]any{"executeId": "newer-engine"}
+	if debugJob, ok := st.Job("blocked"); ok {
+		t.Logf("before resume: %+v", debugJob)
+	}
 	resumed, err := manager.Resume(context.Background(), "blocked")
 	if err != nil {
 		t.Fatalf("resume after engine returns: %v", err)
@@ -241,8 +252,8 @@ func TestPollInterruptsOnlyAfterConfirmedStop(t *testing.T) {
 	manager, fake, st := newTestManager(t)
 	manager.opts.StatusErrorGrace = 0
 	statusErr := &rc.APIError{Method: "job/status", Status: http.StatusInternalServerError, Body: "internal error"}
-	stopErr := &rc.APIError{Method: "job/stop", Status: http.StatusInternalServerError, Body: "internal error"}
-	fake.errors = map[string]error{"job/status": statusErr, "job/stop": stopErr}
+	stopErr := &rc.APIError{Method: "job/stopgroup", Status: http.StatusInternalServerError, Body: "internal error"}
+	fake.errors = map[string]error{"job/status": statusErr, "job/stopgroup": stopErr}
 	if err := st.AddJob(store.Job{
 		ID: "j1", Status: store.StatusRunning, RcloneJobID: 7, Group: "migrate/j1",
 		Source: "cf_a1:", Dest: "/downloads/yandex",
@@ -255,14 +266,21 @@ func TestPollInterruptsOnlyAfterConfirmedStop(t *testing.T) {
 	manager.Poll(context.Background())
 	stored, _ := st.Job("j1")
 	if stored.Status != store.StatusRunning {
-		t.Fatalf("status = %q, want running while job/stop fails", stored.Status)
+		t.Fatalf("status = %q, want running while job/stopgroup fails", stored.Status)
 	}
 	if _, err := manager.Start(context.Background(), store.Account{ID: "a1", Remote: "cf_a1"}, Source{}, "/downloads/yandex", "copy"); !errors.Is(err, ErrConflict) {
 		t.Fatalf("start into a blocked dest: err = %v, want ErrConflict", err)
 	}
 
-	delete(fake.errors, "job/stop")
-	manager.Poll(context.Background())
+	delete(fake.errors, "job/stopgroup")
+	delete(fake.errors, "job/status")
+	// The engine now confirms that the attempt is gone; only then may the
+	// record be interrupted and its destination released.
+	fake.errors["job/status"] = &rc.APIError{Method: "job/status", Status: http.StatusNotFound, Body: "job not found"}
+	fake.responses["job/list"] = map[string]any{"executeId": "", "jobids": []int{}}
+	for i := 0; i < maxStatusFailures; i++ {
+		manager.Poll(context.Background())
+	}
 	stored, _ = st.Job("j1")
 	if stored.Status != store.StatusInterrupted {
 		t.Fatalf("status = %q, want interrupted after a confirmed stop", stored.Status)
@@ -284,7 +302,7 @@ func TestStopAfterFinishedKeepsDone(t *testing.T) {
 	if _, err := manager.Stop(context.Background(), "j1"); err != nil {
 		t.Fatalf("stop: %v", err)
 	}
-	stored, _ := st.Job("j1")
+	stored := waitJobStatus(t, st, "j1", store.StatusDone)
 	if stored.Status != store.StatusDone {
 		t.Fatalf("status = %q, want done", stored.Status)
 	}
@@ -301,7 +319,7 @@ func TestStopLosingFinalizeRaceReturnsSuccess(t *testing.T) {
 		t.Fatalf("add: %v", err)
 	}
 	fake.onCall = func(method string) {
-		if method != "job/stop" {
+		if method != "job/stopgroup" {
 			return
 		}
 		// Poll finalises the job while the engine answers the stop request.
@@ -318,7 +336,7 @@ func TestStopLosingFinalizeRaceReturnsSuccess(t *testing.T) {
 	if _, err := manager.Stop(context.Background(), "j1"); err != nil {
 		t.Fatalf("stop after losing the race: %v", err)
 	}
-	stored, _ := st.Job("j1")
+	stored := waitJobStatus(t, st, "j1", store.StatusDone)
 	if stored.Status != store.StatusDone {
 		t.Fatalf("status = %q, want done", stored.Status)
 	}
@@ -367,8 +385,12 @@ func TestStalePollAfterStopResumeKeepsNewAttempt(t *testing.T) {
 		t.Fatalf("stop: %v", err)
 	}
 
-	// Resume checks the old engine job (finished), then starts attempt two.
+	// The engine confirms the stop; the poll loop settles the cancellation.
 	fake.setResponse("job/status", map[string]any{"finished": true, "success": false})
+	manager.Poll(context.Background())
+	waitJobStatus(t, st, job.ID, store.StatusCanceled)
+
+	// Resume checks the old engine job (finished), then starts attempt two.
 	fake.setResponse("sync/copy", map[string]any{"jobid": 8})
 	resumed, err := manager.Resume(context.Background(), job.ID)
 	if err != nil {
@@ -581,6 +603,7 @@ func TestAbandonedLaunchWindowKeepsUncertainWhenStopFails(t *testing.T) {
 func TestRetryAfterLostLaunchWindowStartsNewDownload(t *testing.T) {
 	manager, fake, st := newTestManager(t)
 	account := store.Account{ID: "a1", Remote: "cf_a1"}
+	fake.responses["job/list"] = map[string]any{"executeId": "old-engine"}
 	var stopped atomic.Bool
 	fake.onCall = func(method string) {
 		if method != "sync/copy" || !stopped.CompareAndSwap(false, true) {
@@ -604,12 +627,25 @@ func TestRetryAfterLostLaunchWindowStartsNewDownload(t *testing.T) {
 	if len(jobs) != 1 {
 		t.Fatalf("jobs = %d, want 1", len(jobs))
 	}
-	stored := jobs[0]
-	if stored.Status != store.StatusCanceled || stored.LaunchUncertain {
+	// The record is stopping until the poll loop confirms the orphan is gone.
+	if jobs[0].Status != store.StatusStopping && jobs[0].Status != store.StatusCanceled {
+		t.Fatalf("stored = %+v, want stopping or canceled", jobs[0])
+	}
+	fake.responses["job/list"] = map[string]any{"executeId": "new-engine"}
+	_ = manager.Poll(context.Background())
+	fake.responses["job/list"] = map[string]any{"executeId": "newer-engine"}
+	if !manager.Poll(context.Background()) {
+		t.Fatal("Poll reported an unreachable engine while it answered the stop")
+	}
+	stored := waitJobStatus(t, st, jobs[0].ID, store.StatusCanceled)
+	if stored.LaunchUncertain {
 		t.Fatalf("stored = %+v, want canceled without uncertainty", stored)
 	}
-	if got := fake.count("job/stop"); got != 1 {
-		t.Fatalf("job/stop calls = %d, want the orphan stopped", got)
+	if got := fake.count("job/stop"); got != 0 {
+		t.Fatalf("job/stop calls = %d: numeric ids must not be stopped", got)
+	}
+	if got := fake.count("job/stopgroup"); got == 0 {
+		t.Fatal("the orphan attempt group was not stopped")
 	}
 
 	second, replayed, err := manager.StartIdempotent(context.Background(), account, Source{Path: "фото"}, "/downloads/w3", "copy", "lost-window-key-3")
@@ -653,6 +689,7 @@ func TestStoreFailureDuringMarkRunningDoesNotReplay(t *testing.T) {
 		}
 	}
 
+	fake.responses["job/list"] = map[string]any{"executeId": "old-engine"}
 	_, _, err = manager.StartIdempotent(context.Background(), account, Source{}, "/downloads/w4", "copy", "store-fail-key")
 	if !errors.Is(err, errLaunchWindowLost) {
 		t.Fatalf("start error = %v, want errLaunchWindowLost", err)
@@ -674,14 +711,24 @@ func TestStoreFailureDuringMarkRunningDoesNotReplay(t *testing.T) {
 	if err := os.RemoveAll(tmp); err != nil {
 		t.Fatalf("restore state writes: %v", err)
 	}
-	// N6: the abandoned window must be settled by the poll loop instead of
-	// staying queued forever with no one watching it.
-	if !manager.Poll(context.Background()) {
-		t.Fatal("Poll reported an unreachable engine while it answered the stop")
-	}
+	// The store failure prevented persisting a confirmed anchor. The attempt
+	// must stay blocked rather than infer a restart from an old pre-launch ID.
+	fake.responses["job/list"] = map[string]any{"executeId": "new-engine"}
+	_ = manager.Poll(context.Background())
 	stored, _ := st.Job(jobs[0].ID)
-	if stored.Status != store.StatusFailed || stored.LaunchUncertain {
-		t.Fatalf("after poll = %+v, want failed without uncertainty", stored)
+	if !stored.LaunchUncertain {
+		t.Fatalf("after poll = %+v, want the launch to stay uncertain", stored)
+	}
+	// A baseline was persisted during the first poll; a later instance change
+	// is now safe to release.
+	fake.responses["job/list"] = map[string]any{"executeId": "newer-engine"}
+	_ = manager.Poll(context.Background())
+	stored, _ = st.Job(jobs[0].ID)
+	if stored.LaunchUncertain {
+		t.Fatalf("after a second instance change = %+v, want uncertainty cleared", stored)
+	}
+	if calls := fake.count("sync/copy"); calls != 1 {
+		t.Fatalf("sync/copy calls = %d, want no replay while uncertain", calls)
 	}
 	job, replayed, err := manager.StartIdempotent(context.Background(), account, Source{}, "/downloads/w4", "copy", "store-fail-key")
 	if err != nil {

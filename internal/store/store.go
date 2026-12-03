@@ -19,10 +19,19 @@ import (
 
 // Job states.
 const (
-	StatusQueued      = "queued"
-	StatusRunning     = "running"
-	StatusVerifying   = "verifying"
-	StatusDone        = "done"
+	StatusQueued  = "queued"
+	StatusRunning = "running"
+	// StatusStopping is a running or queued attempt whose stop was requested
+	// but not yet confirmed by the engine. It still owns its destination:
+	// the transfer may be writing until stop is confirmed.
+	StatusStopping = "stopping"
+	// StatusVerifying is a successfully finished transfer whose destination is
+	// being compared with the source before the result may become done/partial.
+	StatusVerifying = "verifying"
+	StatusDone      = "done"
+	// StatusPartial means the engine finished, but the destination check found
+	// files that are missing or differ. It can be resumed.
+	StatusPartial     = "partial"
 	StatusFailed      = "failed"
 	StatusInterrupted = "interrupted"
 	StatusCanceled    = "canceled"
@@ -99,35 +108,57 @@ type Job struct {
 	Dest            string   `json:"dest"`
 	InitialDest     string   `json:"initialDest,omitempty"`
 	Mode            string   `json:"mode"`
-	Status          string   `json:"status"`
-	Group           string   `json:"group"`
-	RcloneJobID     int64    `json:"rcloneJobId"`
-	ExecuteID       string   `json:"executeId,omitempty"`
+	// ExpectedBytes is the source volume measured by preflight before the job
+	// started. It caps MaxTransfer so one job cannot claim more than it needs;
+	// zero (also in state files written by older builds) means "unknown".
+	ExpectedBytes int64  `json:"expectedBytes,omitempty"`
+	Status        string `json:"status"`
+	Group         string `json:"group"`
+	RcloneJobID   int64  `json:"rcloneJobId"`
+	ExecuteID     string `json:"executeId,omitempty"`
 	// LaunchUncertain marks an attempt whose engine call was never confirmed:
 	// rclone may have accepted sync/copy even though no job id was recorded.
 	// While it is set, the record may stand for a live engine job, so a new
 	// transfer into the same destination must not start. Older state files do
 	// not carry the field and read it as false.
-	LaunchUncertain bool   `json:"launchUncertain,omitempty"`
-	Error           string `json:"error,omitempty"`
-	ErrorTitle      string `json:"errorTitle,omitempty"`
-	ErrorAdvice     string `json:"errorAdvice,omitempty"`
+	LaunchUncertain bool `json:"launchUncertain,omitempty"`
+	// LaunchExecuteID is the rclone instance that received sync/copy. If the
+	// engine later reports another instance, the old request cannot still
+	// create a job, so an uncertain launch can be released safely.
+	LaunchExecuteID string `json:"launchExecuteId,omitempty"`
+	// LaunchAnchorConfirmed is true only after the instance observed *after* a
+	// failed launch was persisted. A pre-launch identity is not sufficient to
+	// release an uncertain attempt.
+	LaunchAnchorConfirmed bool   `json:"launchAnchorConfirmed,omitempty"`
+	Error                 string `json:"error,omitempty"`
+	ErrorTitle            string `json:"errorTitle,omitempty"`
+	ErrorAdvice           string `json:"errorAdvice,omitempty"`
 	// ErrorDetail keeps the technical engine reason for logs and local
 	// diagnostics. It is never serialised: the API must expose only the short
 	// user-facing phrase above.
 	ErrorDetail string `json:"-"`
-	// BytesBase is how much this job had already transferred when the current
-	// attempt was resumed. rclone counts the stats of one engine job, so a
-	// resumed attempt reports only the remainder; BytesBase keeps the stored
-	// progress cumulative instead of letting it jump back.
-	BytesBase    int64        `json:"bytesBase,omitempty"`
-	Stats        Stats        `json:"stats"`
-	Check        *CheckResult `json:"check,omitempty"`
-	Failures     []string     `json:"failures,omitempty"`
-	FailureCount int          `json:"failureCount,omitempty"`
-	CreatedAt    time.Time    `json:"createdAt"`
-	StartedAt    time.Time    `json:"startedAt"`
-	FinishedAt   time.Time    `json:"finishedAt"`
+	// BytesBase is kept for reading state written by older builds. Current
+	// attempts reset it to zero: progress describes the current attempt only,
+	// so a restarted file is not counted twice.
+	BytesBase int64 `json:"bytesBase,omitempty"`
+	// Resumed stays true after a resumed attempt even though BytesBase is
+	// reset to zero: the UI uses it to say "resuming", not "starting", after
+	// an app restart. It is not a progress quantity.
+	Resumed bool  `json:"resumed,omitempty"`
+	Stats   Stats `json:"stats"`
+	// Check is the result of an explicit manual check. AutoCheck is the
+	// result of the automatic post-transfer check; keeping them separate lets
+	// a user run the explicit hash check after an automatic one.
+	Check     *CheckResult `json:"check,omitempty"`
+	AutoCheck *CheckResult `json:"autoCheck,omitempty"`
+	// Warning is a non-fatal result for a job that completed but could not be
+	// fully verified (for example a WebDAV remote without hashes).
+	Warning      string    `json:"warning,omitempty"`
+	Failures     []string  `json:"failures,omitempty"`
+	FailureCount int       `json:"failureCount,omitempty"`
+	CreatedAt    time.Time `json:"createdAt"`
+	StartedAt    time.Time `json:"startedAt"`
+	FinishedAt   time.Time `json:"finishedAt"`
 }
 
 type state struct {
@@ -249,6 +280,10 @@ func cloneJob(j Job) Job {
 	if j.Check != nil {
 		check := *j.Check
 		j.Check = &check
+	}
+	if j.AutoCheck != nil {
+		check := *j.AutoCheck
+		j.AutoCheck = &check
 	}
 	return j
 }
@@ -378,7 +413,7 @@ func pruneJobs(jobs []Job) []Job {
 	finished := make([]Job, 0, len(jobs))
 	for _, job := range jobs {
 		switch {
-		case job.Status == StatusRunning || job.Status == StatusQueued || job.Status == StatusVerifying:
+		case job.Status == StatusRunning || job.Status == StatusQueued || job.Status == StatusStopping || job.Status == StatusVerifying:
 			active = append(active, job)
 		case job.LaunchUncertain:
 			// The engine job behind this record may still be alive even though

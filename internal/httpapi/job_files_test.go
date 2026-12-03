@@ -768,6 +768,32 @@ func TestJobFilesActiveStateFromStats(t *testing.T) {
 	}
 }
 
+// A stopping job may still be writing until the engine confirms the stop, so
+// its in-flight file keeps the active state instead of looking finished.
+func TestJobFilesActiveStateForStoppingJob(t *testing.T) {
+	server, st, engine := newJobFilesTestServer(t)
+	dest := testDownload("/downloads/job-files-stopping")
+	engine.setList("", jfFile("a.txt", 1), jfFile("b.txt", 2))
+	engine.setStats(map[string]any{
+		"transferring": []map[string]any{{"name": "b.txt", "size": 2}},
+	})
+	addJobFilesJob(t, st, store.Job{
+		ID: "stopping", Status: store.StatusStopping, Source: "cf_x:", Group: "migrate/stopping", Dest: dest,
+	})
+
+	status, body := jobFilesGET(t, server, "stopping", "")
+	if status != http.StatusOK {
+		t.Fatalf("status = %d, body = %v", status, body)
+	}
+	assertJobFiles(t, body, []jobFileView{
+		{Path: "a.txt", Size: 1, State: jobFileStatePending},
+		{Path: "b.txt", Size: 2, State: jobFileStateActive},
+	})
+	if got := engine.count("core/stats"); got != 1 {
+		t.Fatalf("core/stats calls = %d, want 1", got)
+	}
+}
+
 func TestJobFilesActiveStatsFailureFallsBackToDonePending(t *testing.T) {
 	server, st, engine := newJobFilesTestServer(t)
 	engine.setList("", jfFile("a.txt", 1))
@@ -940,8 +966,9 @@ func TestJobFilesOverlayTouchesOnlyPageFiles(t *testing.T) {
 
 func TestJobFilesWorksForEveryJobStatus(t *testing.T) {
 	for _, status := range []string{
-		store.StatusQueued, store.StatusRunning, store.StatusDone,
-		store.StatusFailed, store.StatusInterrupted, store.StatusCanceled,
+		store.StatusQueued, store.StatusRunning, store.StatusStopping, store.StatusVerifying,
+		store.StatusDone, store.StatusPartial, store.StatusFailed, store.StatusInterrupted,
+		store.StatusCanceled,
 	} {
 		t.Run(status, func(t *testing.T) {
 			server, st, engine := newJobFilesTestServer(t)

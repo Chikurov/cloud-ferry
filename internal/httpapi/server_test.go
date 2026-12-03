@@ -178,6 +178,7 @@ func newTestServerWith(t *testing.T, configure func(*Config)) (*httptest.Server,
 		"sync/sync":        map[string]any{"jobid": 12},
 		"core/stats":       map[string]any{"bytes": 512, "totalBytes": 1024},
 		"job/status":       map[string]any{"finished": false},
+		"job/list":         map[string]any{"executeId": "test-engine"},
 		"operations/about": map[string]any{"total": 1000, "used": 400, "free": 600},
 		"operations/list":  map[string]any{"list": []map[string]any{{"Name": "Фото", "IsDir": true}}},
 		"operations/size":  map[string]any{"count": 10, "bytes": 1000},
@@ -212,6 +213,21 @@ func doJSON(t *testing.T, client *http.Client, method, url string, body any) (*h
 	if body == nil {
 		reader = strings.NewReader("")
 	} else {
+		// Creation tests are about the HTTP contract, not about the real
+		// destination volume. Give them a tiny known preflight size so one
+		// unfinished job does not reserve the whole test volume.
+		if method == http.MethodPost && strings.HasSuffix(url, "/api/jobs") {
+			if fields, ok := body.(map[string]any); ok {
+				copied := make(map[string]any, len(fields)+1)
+				for key, value := range fields {
+					copied[key] = value
+				}
+				if _, exists := copied["expectedBytes"]; !exists {
+					copied["expectedBytes"] = 1
+				}
+				body = copied
+			}
+		}
 		payload, err := json.Marshal(body)
 		if err != nil {
 			t.Fatalf("marshal: %v", err)
@@ -517,8 +533,11 @@ func TestProbeReportsListingWarning(t *testing.T) {
 	}
 }
 
-func TestStopReturnsErrorWhenRcloneFails(t *testing.T) {
-	server, _, engine := newTestServer(t)
+// A stop that the engine cannot confirm is still accepted: the record stays
+// stopping and the poll loop settles it later. Answering 502 would tell the UI
+// the pause failed even though the request was recorded.
+func TestStopWithUnreachableEngineLeavesStopping(t *testing.T) {
+	server, st, engine := newTestServer(t)
 	_, created := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/accounts", map[string]any{
 		"name": "Яндекс", "provider": "yandex-token", "token": validTokenJSON,
 	})
@@ -527,14 +546,21 @@ func TestStopReturnsErrorWhenRcloneFails(t *testing.T) {
 		"accountId": accountID, "destPath": testDownload("/downloads/yandex"),
 	})
 	jobID, _ := job["id"].(string)
-	engine.errors = map[string]error{"job/stop": errors.New("rclone is down")}
+	engine.setError("job/stopgroup", errors.New("rclone is down"))
 
 	resp, body := doJSON(t, server.Client(), http.MethodPost, server.URL+"/api/jobs/"+jobID+"/stop", nil)
-	if resp.StatusCode != http.StatusBadGateway {
-		t.Fatalf("status = %d, body = %v", resp.StatusCode, body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, body = %v, want 200", resp.StatusCode, body)
 	}
-	if warning, _ := body["error"].(string); warning == "" {
-		t.Fatalf("expected error, body = %v", body)
+	if body["status"] != store.StatusStopping {
+		t.Fatalf("status in answer = %v, want stopping", body["status"])
+	}
+	stored, _ := st.Job(jobID)
+	if stored.Status != store.StatusStopping {
+		t.Fatalf("stored status = %q, want stopping", stored.Status)
+	}
+	if got := engine.count("job/stop"); got != 0 {
+		t.Fatalf("numeric job/stop calls = %d, want 0", got)
 	}
 }
 

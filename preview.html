@@ -173,8 +173,10 @@
     /* statuses and units (units also have rules) */
     'В очереди': 'Queued',
     'Идёт скачивание': 'Downloading',
+    'Останавливаем…': 'Stopping…',
     'Проверяем файлы': 'Verifying files',
     'Готово': 'Done',
+    'Завершено с пропусками': 'Completed with skips',
     'Не удалось': 'Failed',
     'Пауза': 'Paused',
     'Завершена': 'Completed',
@@ -195,8 +197,14 @@
     'Запрос отменён.': 'Request canceled.',
     'Нужно войти заново. Откройте подключение и повторите вход.': 'You need to sign in again. Open the connection and sign in again.',
     'Действие сейчас невозможно. Завершите текущую операцию и повторите.': 'This action is not possible right now. Finish the current operation and try again.',
+    'Проверка файлов ещё идёт. Дождитесь её окончания и выйдите из аккаунта.': 'The file check is still running. Wait for it to finish, then sign out.',
+    'Скачивание ещё останавливается. Подождите немного и повторите выход.': 'The download is still stopping. Wait a moment and try signing out again.',
     'Слишком много запросов, повторите позже.': 'Too many requests. Try again later.',
     'Сервис недоступен. Повторите позже.': 'The service is unavailable. Try again later.',
+    'В папке назначения не хватает свободного места. Освободите место или выберите другую папку.': 'Not enough free space in the destination folder. Free up space or choose another folder.',
+    'Не удалось определить свободное место в папке назначения. Попробуйте ещё раз.': 'Could not determine free space in the destination folder. Try again.',
+    'Объём скачивания не может быть отрицательным.': 'The download size cannot be negative.',
+    'Скачивание приостанавливается': 'Pausing the download',
     'Не найдено. Возможно, данные уже изменились.': 'Not found. The data may have changed.',
     'Не удалось выполнить запрос. Попробуйте ещё раз.': 'The request failed. Try again.',
     'Скрыть уведомление': 'Dismiss notification',
@@ -468,9 +476,24 @@
     'Не удалось остановить скачивание. Обновите страницу и попробуйте снова.': 'Could not stop the download. Reload the page and try again.',
     'Диск этой загрузки отключён.': 'The disk for this download is disconnected.',
     'Не удалось подтвердить, что прошлая попытка остановлена. Проверьте связь с движком и повторите.': 'Could not confirm that the previous attempt was stopped. Check the engine connection and try again.',
+    'Не удалось проверить, все ли файлы скачались': 'Could not verify that all files were downloaded',
+    'Скачивание не подтверждено': 'Download not confirmed',
+    'Папка остаётся занятой, пока движок не подтвердит остановку. Дождитесь восстановления связи или перезапуска движка.': 'The folder stays reserved until the engine confirms the stop. Wait for the connection to recover or the engine to restart.',
+    'Скачались не все файлы': 'Not all files were downloaded',
+    'Проверено только по размеру': 'Checked by size only',
+    'Проверено только по размеру: облако не предоставляет хеши. Содержимое файлов не сверялось.': 'Checked by size only: the cloud provides no hashes. File contents were not compared.',
+    'Проверка заняла слишком много времени': 'The check took too long',
+    'Проверьте список файлов или повторите проверку позже.': 'Check the file list or try the check again later.',
+    'Другая папка': 'Another folder',
+    'Пропущено:': 'Missing:',
+    'Отличается:': 'Different:',
+    'Ошибок:': 'Errors:',
+    'Проверьте связь с движком и повторите скачивание.': 'Check the engine connection and retry the download.',
+    'Повторите: недостающие файлы будут скачаны, существующие — не перезаписаны. Если файл отличается, выберите другую папку.': 'Retry to download missing files; existing files are not overwritten. If a file differs, choose another folder.',
+    'Нажмите «Продолжить»: недостающие файлы будут скачаны без перезаписи существующих.': 'Click “Resume”: missing files will be downloaded without overwriting existing ones.',
     'Не удалось продолжить. Проверьте состояние загрузки и выберите свободную папку.': 'Could not resume. Check the download state and choose a free folder.',
     'Не удалось продолжить скачивание. Возможно, облако отключено — подключите его заново.': 'Could not resume the download. The cloud may be disconnected — reconnect it.',
-    'Проверить можно только завершённое или прерванное скачивание, и только один раз.': 'Only a finished or interrupted download can be checked, and only once.',
+    'Проверить можно только завершённое, частичное или прерванное скачивание, и только один раз.': 'Only a finished, partial or interrupted download can be checked, and only once.',
     'Не удалось проверить файлы. Попробуйте ещё раз.': 'Could not verify the files. Try again.',
     'Нет активных скачиваний': 'No active downloads',
     'Скачивание': 'Download',
@@ -709,6 +732,10 @@
     [/^Свободно\s+(.+)\. Часть файлов уже может быть в этой папке\.$/, (match, value) => `Free ${value}. Some files may already be in this folder.`],
 
     /* Серверные ошибки с путями и лимитами. */
+    [/^Пропущено: (\d+) · Отличается: (\d+)$/, (match, missing, differ) => `Missing: ${missing} · Different: ${differ}`],
+    [/^Пропущено: (\d+)$/, (match, missing) => `Missing: ${missing}`],
+    [/^Отличается: (\d+)$/, (match, differ) => `Different: ${differ}`],
+    [/^Ошибок: (\d+)$/, (match, errors) => `Errors: ${errors}`],
     [/^В эту папку (сохранять|создавать|открывать) нельзя\. Доступные папки: (.+)$/, (match, verb, paths) => {
       const action = verb === 'сохранять' ? 'save' : verb === 'создавать' ? 'create' : 'open';
       return `Cannot ${action} into this folder. Available folders: ${paths}`;
@@ -4507,6 +4534,8 @@ body:has(dialog[open]) { overflow: hidden; }
 /* Пауза — не ошибка, но прогресс уже не растёт. */
 .job-row:is([data-status="interrupted"],[data-status="canceled"]) .progress > i { opacity:.55; }
 .job-error { font-size:var(--text-sm); color:var(--err); }
+.job-error.is-warning { color:var(--muted); }
+.job-error-counts { display:block; margin-top:4px; font-variant-numeric:tabular-nums; }
 .source-bar { flex-wrap:wrap; }
 .disk-toggle { display:inline-flex; align-items:center; gap:8px; order:-1; min-height:44px; font-size:var(--text-md); cursor:pointer; }
 .disk-toggle input[type="checkbox"] { appearance:auto; width:18px; height:18px; min-height:0; padding:0; margin:0; accent-color:var(--accent); }
@@ -4934,8 +4963,17 @@ body:has(dialog[open]) { overflow: hidden; }
   }
   if (params.has('empty') || shot === 'connect') { accounts.length = 0; jobs.length = 0; }
   function advance() {
+    const now = Date.now();
+    /* Остановка не мгновенная: запись остаётся stopping, пока движок не
+       подтвердит, что перенос завершён. В демо это короткая задержка. */
+    for (const task of jobs) {
+      if (task.status === 'stopping' && task.stoppingUntil && now >= task.stoppingUntil) {
+        task.status = 'canceled';
+        task.finishedAt = new Date().toISOString();
+      }
+    }
     if (freeze) { last = Date.now(); return; }
-    const now = Date.now(), seconds = Math.max(0, (now - last) / 1000);
+    const seconds = Math.max(0, (now - last) / 1000);
     for (const task of jobs) {
       if (task.status === 'queued' && now >= task.startsAt) { task.status = 'running'; continue; }
       if (task.status !== 'running') continue;
@@ -4951,7 +4989,7 @@ body:has(dialog[open]) { overflow: hidden; }
   const parent = path => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
   const leaf = path => path.slice(path.lastIndexOf('/') + 1);
   const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
-  const conflict = (dest, id) => jobs.some(j => j.id !== id && ['queued', 'running'].includes(j.status) &&
+  const conflict = (dest, id) => jobs.some(j => j.id !== id && ['queued', 'running', 'stopping', 'verifying'].includes(j.status) &&
     (j.dest === dest || j.dest.startsWith(dest + '/') || dest.startsWith(j.dest + '/')));
   function addAccount(login, provider) {
     const account = { id: 'drive-' + ++uid, login: login || 'demo.' + uid, status: 'ok', provider, name: en ? 'Yandex Disk' : 'Яндекс Диск' };
@@ -5021,7 +5059,9 @@ body:has(dialog[open]) { overflow: hidden; }
         const chosen = selected(task).map(([path, size], index) => ({
           path,
           size,
-          state: task.status === 'running' && index === 0 ? 'active' : task.status === 'queued' ? 'pending' : 'done',
+          state: (task.status === 'running' || task.status === 'stopping') && index === 0
+            ? 'active'
+            : task.status === 'queued' ? 'pending' : 'done',
         }));
         return json({
           files: chosen.slice(offset, offset + limit),
@@ -5032,8 +5072,21 @@ body:has(dialog[open]) { overflow: hidden; }
           count: chosen.length,
         });
       }
-      if (action === 'stop') { task.status = 'canceled'; return json({ stopped: id }); }
+      if (action === 'stop') {
+        /* Как и настоящий сервер: ответ 200 не значит, что перенос уже
+           остановлен. Запись остаётся stopping до подтверждения движка. */
+        if (task.status === 'stopping') return json({ stopped: id, status: 'stopping' });
+        if (task.status !== 'running' && task.status !== 'queued') {
+          return json({ error: 'Состояние скачивания изменилось. Обновите список и попробуйте ещё раз.' }, 409);
+        }
+        task.status = 'stopping';
+        task.stoppingUntil = Date.now() + 1200;
+        return json({ stopped: id, status: 'stopping' });
+      }
       if (action === 'resume') {
+        if (['stopping', 'verifying', 'running', 'queued'].includes(task.status)) {
+          return json({ error: 'Не удалось продолжить. Проверьте состояние загрузки и выберите свободную папку.' }, 409);
+        }
         const dest = body.destPath || task.dest;
         if (conflict(dest, id)) return json({ error: 'Папка занята другой загрузкой.' }, 409);
         if (dest !== task.dest) { task.stats.bytes = 0; task.dest = dest; }
@@ -5295,27 +5348,51 @@ function renderJobList(jobs) {
     button.toggleAttribute('data-i18n-user-title', titleIsUserData);
     const paused = PAUSED_STATUSES.includes(job.status);
     const failed = job.status === 'failed';
+    const partial = job.status === 'partial';
     const done = job.status === 'done';
-    const label = done ? 'Убрать из списка' : paused ? (failed ? 'Повторить' : 'Продолжить') : 'Приостановить';
+    const latestCheck = jobLatestCheck(job);
+    const partialDiffers = partial && Number(latestCheck.differ) > 0;
+    const retry = failed || (partial && !partialDiffers);
+    const label = done ? 'Убрать из списка'
+      : partialDiffers ? 'Другая папка'
+      : paused ? (retry ? 'Повторить' : 'Продолжить')
+      : 'Приостановить';
     const buttonLabel = label + ' · ' + title;
     if (button.getAttribute('aria-label') !== buttonLabel) button.setAttribute('aria-label', buttonLabel);
     if (row.dataset.status !== job.status) {
       row.dataset.status = job.status;
-      button.hidden = job.status === 'verifying';
+      /* Пока идёт проверка или подтверждение остановки, повторных действий
+         нет: Resume для этих статусов сервер всё равно отклонит. */
+      button.hidden = job.status === 'verifying' || job.status === 'stopping' || (failed && job.launchUncertain);
       button.dataset.id = job.id;
-      button.dataset.action = done ? 'dismiss-job' : paused ? 'resume' : 'stop';
+      button.dataset.action = done ? 'dismiss-job'
+        : partialDiffers ? 'change-dest'
+        : paused ? 'resume'
+        : 'stop';
       button.title = label;
-      button.innerHTML = icon(done ? 'close' : paused ? 'resume' : 'pause');
+      button.innerHTML = icon(done ? 'close' : partialDiffers ? 'folder' : paused ? 'resume' : 'pause');
       /* В очереди кнопка остаётся доступной — пауза сработает, — но
          aria-busy честно говорит, что запуск ещё не завершён. */
       button.setAttribute('aria-busy', job.status === 'queued' ? 'true' : 'false');
       const change = row.querySelector('.destination-link');
-      change.hidden = !paused || job.mode === 'sync';
+      change.hidden = !paused || job.mode === 'sync' || !!job.launchUncertain;
       change.dataset.id = job.id;
       const error = row.querySelector('.job-error');
-      error.hidden = !failed;
+      error.hidden = !(failed || partial || !!job.warning);
+      error.classList.toggle('is-warning', !failed && !partial && !!job.warning);
       if (failed) error.innerHTML = escapeHtml(job.errorAdvice || job.errorTitle || 'Не удалось скачать') + failureListMarkup(job.failures || [], job.failureCount || 0) +
         (job.failureCount ? `<button class="btn btn--quiet" data-action="copy-failures" data-id="${escapeHtml(job.id)}">Скопировать список</button>` : '');
+      else if (partial) {
+        const check = latestCheck;
+        const counts = [];
+        if (Number(check.missingOnDst) > 0) counts.push(`Пропущено: ${Number(check.missingOnDst)}`);
+        if (Number(check.differ) > 0) counts.push(`Отличается: ${Number(check.differ)}`);
+        if (Number(check.broken) > 0) counts.push(`Ошибок: ${Number(check.broken)}`);
+        error.innerHTML = escapeHtml(job.errorAdvice || job.errorTitle || 'Скачались не все файлы') +
+          (counts.length ? `<span class="job-error-counts">${counts.join(' · ')}</span>` : '');
+      } else if (job.warning) {
+        error.textContent = job.warning;
+      }
     }
     /* Пока движок готовится или пересканирует облако, полоса показывает, что
        работа идёт, а старый процент остаётся видимым и приглушённым. */
@@ -5375,18 +5452,20 @@ const $$ = (selector) => Array.from(document.querySelectorAll(selector));
 
 /* --- vocabulary ----------------------------------------------------------- */
 
-/* Job statuses: five labels, no synonyms. */
+/* Job statuses: one label per state, no synonyms. */
 const JOB_STATUS = {
   queued: ['В очереди', 'status-pill--queued'],
   running: ['Идёт скачивание', 'status-pill--running'],
+  stopping: ['Останавливаем…', 'status-pill--running'],
   verifying: ['Проверяем файлы', 'status-pill--running'],
   done: ['Готово', 'status-pill--ok'],
+  partial: ['Завершено с пропусками', 'status-pill--paused'],
   failed: ['Не удалось', 'status-pill--failed'],
   interrupted: ['Пауза', 'status-pill--paused'],
   canceled: ['Пауза', 'status-pill--paused'],
 };
-const ACTIVE_STATUSES = ['running', 'verifying', 'queued'];
-const PAUSED_STATUSES = ['failed', 'interrupted', 'canceled'];
+const ACTIVE_STATUSES = ['running', 'stopping', 'verifying', 'queued'];
+const PAUSED_STATUSES = ['failed', 'interrupted', 'canceled', 'partial'];
 const KNOWN_JOB_STATUSES = new Set(Object.keys(JOB_STATUS));
 
 /* One icon set: 24 grid, stroke 1.6, round caps, currentColor. */
@@ -5837,6 +5916,7 @@ const ERROR_TEXT = {
   conflict: 'Действие сейчас невозможно. Завершите текущую операцию и повторите.',
   rateLimit: 'Слишком много запросов, повторите позже.',
   server: 'Сервис недоступен. Повторите позже.',
+  noSpace: 'В папке назначения не хватает свободного места. Освободите место или выберите другую папку.',
   notFound: 'Не найдено. Возможно, данные уже изменились.',
   generic: 'Не удалось выполнить запрос. Попробуйте ещё раз.',
 };
@@ -5883,6 +5963,8 @@ function friendlyError(error) {
   if ((status === 401 || status === 403) && localFolderRequest(error) && message) return message;
   if (status === 401 || status === 403) return ERROR_TEXT.auth;
   if (status === 429) return ERROR_TEXT.rateLimit;
+  if (status === 507) return message || ERROR_TEXT.noSpace;
+  if (status === 503 && message) return message;
   if (status >= 500) return ERROR_TEXT.server;
   if (status === 409) return genericStatus ? ERROR_TEXT.conflict : message;
   if (status === 404) return genericStatus ? ERROR_TEXT.notFound : message;
@@ -7203,6 +7285,20 @@ async function confirmExit() {
         try { await api(`/api/jobs/${encodeURIComponent(job.id)}/stop`, { method: 'POST', timeout: API_TIMEOUT.mutate }); }
         catch (error) { if (error.status !== 409) throw error; }
       }
+      /* Stop теперь асинхронный: DELETE блокируется, пока задача stopping или
+         verifying. Ждём, пока записи аккаунта перестанут быть активными, и
+         только тогда удаляем подключение. */
+      const pending = await waitForAccountJobsToSettle(account.id);
+      if (pending.length) {
+        const checking = pending.some((job) => job.status === 'verifying');
+        if (error && dialog && dialog.open) {
+          error.hidden = false;
+          error.textContent = checking
+            ? 'Проверка файлов ещё идёт. Дождитесь её окончания и выйдите из аккаунта.'
+            : 'Скачивание ещё останавливается. Подождите немного и повторите выход.';
+        }
+        return;
+      }
       await api(`/api/accounts/${encodeURIComponent(account.id)}`, { method: 'DELETE', timeout: API_TIMEOUT.mutate });
     } catch (error) {
       failed = error;
@@ -7238,6 +7334,22 @@ async function confirmExit() {
       dialog.removeAttribute('aria-busy');
       setDialogCancelBlocked(dialog, false);
     }
+  }
+}
+
+/* Опрос состояния без перерисовки: выход из аккаунта должен дождаться, пока
+   сервер подтвердит остановку всех задач, иначе DELETE ответит 409. */
+async function waitForAccountJobsToSettle(accountId, timeoutMs = 15000) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const snapshot = await api('/api/state', { timeout: API_TIMEOUT.read });
+    const jobs = snapshot && Array.isArray(snapshot.jobs) ? snapshot.jobs : [];
+    const pending = jobs.filter((job) => {
+      const owner = job.accountId || (state.accounts.length === 1 ? state.accounts[0].id : '');
+      return owner === accountId && ACTIVE_STATUSES.includes(job.status);
+    });
+    if (!pending.length || Date.now() >= deadline) return pending;
+    await new Promise((resolve) => setTimeout(resolve, 700));
   }
 }
 
@@ -7652,7 +7764,7 @@ function activeJobs() {
   return accountJobs()
     .filter((job) => ACTIVE_STATUSES.includes(job.status))
     .sort((a, b) => {
-      const order = { running: 0, verifying: 0, queued: 1 };
+      const order = { running: 0, stopping: 0, verifying: 1, queued: 2 };
       return (order[a.status] ?? 2) - (order[b.status] ?? 2);
     });
 }
@@ -7684,7 +7796,18 @@ function jobBaseBytes(job) {
 /* Возобновлена ли задача: в этой сессии или прошлой попыткой, которую пережил
    сервер (тогда он хранит ненулевой bytesBase). */
 function jobResumed(job) {
-  return resumedJobs.has(job.id) || jobBaseBytes(job) > 0;
+  return resumedJobs.has(job.id) || !!job.resumed || jobBaseBytes(job) > 0;
+}
+
+/* Свежая проверка: ручная могла быть выполнена после автоматической. */
+function jobLatestCheck(job) {
+  const manual = job && job.check;
+  const auto = job && job.autoCheck;
+  if (!manual) return auto || {};
+  if (!auto) return manual;
+  const manualAt = Date.parse(manual.checkedAt || '') || 0;
+  const autoAt = Date.parse(auto.checkedAt || '') || 0;
+  return manualAt >= autoAt ? manual : auto;
 }
 
 /* Движок ещё готовит запуск: задача в очереди, rclone сканирует облако или не
@@ -7700,6 +7823,7 @@ function jobPreparing(job) {
    ни о чём не говорят, поэтому показываем, что происходит. */
 function jobStateText(job) {
   if (job.status === 'done') return 'Завершена';
+  if (job.status === 'stopping') return statusOf(job)[0];
   if (PAUSED_STATUSES.includes(job.status)) return statusOf(job)[0];
   if (job.status === 'queued') return jobResumed(job) ? 'Продолжаем…' : 'Начинается';
   if (job.status === 'running' && jobPreparing(job)) return 'Проверяем, что уже скачано…';
@@ -7859,7 +7983,7 @@ function notifyJobStatus(job) {
     if (!skip.size) suppressed.delete(job.id);
     return;
   }
-  if (job.status === 'running' || job.status === 'verifying' || job.status === 'queued') {
+  if (job.status === 'running' || job.status === 'stopping' || job.status === 'verifying' || job.status === 'queued') {
     announce('{status}: {source}', {
       status: window.CloudFerryI18n ? window.CloudFerryI18n.translate(statusOf(job)[0]) : statusOf(job)[0],
       source: translateSourceLabel(jobSourceLabel(job)),
@@ -7868,7 +7992,22 @@ function notifyJobStatus(job) {
   }
   if (job.status === 'done') {
     /* Тост объявляет себя через #live — второго announce не нужно. */
-    showToast({ type: 'ok', title: 'Скачивание завершено', message: `${jobSourceLabel(job)} · ${displayPath(job.dest)}` });
+    showToast({ type: 'ok', title: 'Скачивание завершено', message: `${jobSourceLabel(job)} · ${displayPath(job.dest)}` + (job.warning ? `. ${job.warning}` : '') });
+    return;
+  }
+  if (job.status === 'partial') {
+    const check = jobLatestCheck(job);
+    const differs = Number(check.differ) > 0;
+    const message = `${jobSourceLabel(job)} · ${displayPath(job.dest)}` +
+      (job.errorAdvice ? `. ${job.errorAdvice}` : '');
+    showToast({
+      type: 'warn', id: `job-${job.id}`,
+      title: 'Завершено с пропусками',
+      message,
+      action: differs
+        ? { label: 'Другая папка', onClick: () => chooseResumeDestination(job, null) }
+        : { label: 'Повторить', onClick: () => resumeJob(job.id, null) },
+    });
     return;
   }
   if (job.status === 'failed') {
@@ -7910,7 +8049,6 @@ async function stopJob(id, trigger) {
   const busyKey = `stop:${id}`;
   if (jobActionBusy.has(busyKey)) return;
   jobActionBusy.add(busyKey);
-  suppressStatus(id, ['interrupted', 'canceled']);
   setBusy(trigger, true);
   let data = null;
   let failed = null;
@@ -7927,14 +8065,22 @@ async function stopJob(id, trigger) {
     if (skip) skip.clear();
     throw failed;
   }
-  /* Ответ 200 — операция подтверждена. Ниже только обновление UI: его сбой
-     не превращается в «не удалось приостановить». */
+  /* Ответ 200 — операция подтверждена. Запись может остаться stopping:
+     движок подтвердит остановку позже, и опрос доведёт её до canceled,
+     partial или done. Ниже только обновление UI: его сбой не превращается
+     в «не удалось приостановить». */
+  const status = String((data && data.status) || '');
   const job = state.jobs.find((item) => item.id === id);
-  showToast({
-    type: data.warning ? 'warn' : 'ok',
-    title: data.warning ? 'Скачивание приостановлено не сразу' : 'Скачивание приостановлено',
-    message: data.warning || (job ? `${jobSourceLabel(job)} · ${displayPath(job.dest)}` : ''),
-  });
+  const detail = job ? `${jobSourceLabel(job)} · ${displayPath(job.dest)}` : '';
+  if (status === 'stopping') {
+    suppressStatus(id, ['stopping']);
+    showToast({ type: 'warn', title: 'Останавливаем…', message: detail, persistent: false });
+  } else if (status === 'canceled' || status === 'interrupted') {
+    suppressStatus(id, ['canceled', 'interrupted']);
+    showToast({ type: 'warn', id: `job-${id}`, title: 'Скачивание приостановлено', message: detail });
+  } else if (data.warning) {
+    showToast({ type: 'warn', title: 'Скачивание приостанавливается', message: data.warning });
+  }
   await refreshAfterAction();
 }
 
@@ -9727,7 +9873,7 @@ function destinationInUse(path) {
   const base = String(path || '').replace(/\/+$/, '');
   if (!base) return false;
   return state.jobs.some(job => {
-    if (!['queued', 'running'].includes(job.status)) return false;
+    if (!ACTIVE_STATUSES.includes(job.status)) return false;
     const active = String(job.dest || '').replace(/\/+$/, '');
     return active && (base === active || base.startsWith(active + '/') || active.startsWith(base + '/'));
   });
@@ -9960,6 +10106,15 @@ function resetLaunchToken() {
   flowLaunchKey = '';
 }
 
+/* Объём из проверки уходит вместе с запросом: сервер сохранит его в задаче и
+   ограничит перенос этим размером. Устаревшая или незавершённая проверка
+   ничего не отправляет. */
+function launchExpectedBytes() {
+  if (!flowPreflight || flowPreflight.key !== flowPreflightKey() || flowPreflight.status !== 'ready') return 0;
+  const bytes = Math.max(0, Number(flowPreflight.data && flowPreflight.data.bytes) || 0);
+  return bytes > 0 ? Math.round(bytes) : 0;
+}
+
 /* POST /api/jobs с ключом. meta отличает 201 (создано) от 200 (повтор). */
 async function createJob(account, selection, destPath, token, signal) {
   return api('/api/jobs', {
@@ -9975,6 +10130,7 @@ async function createJob(account, selection, destPath, token, signal) {
       destPath,
       /* Интерфейс всегда только добавляет и обновляет файлы: mode=copy. */
       mode: 'copy',
+      expectedBytes: launchExpectedBytes(),
       clientToken: token,
     }),
   });
@@ -10185,7 +10341,7 @@ function jobFilesEntry(id) {
 }
 
 function jobFilesLive(job) {
-  return !!job && (job.status === 'queued' || job.status === 'running');
+  return !!job && (job.status === 'queued' || job.status === 'running' || job.status === 'stopping');
 }
 
 /* Финальный refresh нужен любому терминальному статусу: последний опрос мог

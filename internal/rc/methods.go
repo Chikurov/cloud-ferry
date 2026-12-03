@@ -21,8 +21,8 @@ var allowedMethods = map[string]struct{}{
 	// are not in the source. Transfers only copy, so nothing is removed
 	// from Yandex Disk or from the download folder.
 	"sync/copy":  {},
+	"job/list":   {},
 	"job/status": {},
-	"job/stop":   {},
 	// job/stopgroup stops every job of one transfer attempt. The app uses the
 	// attempt id as rclone's _group, so a launch whose answer was lost can be
 	// cancelled without knowing its job id.

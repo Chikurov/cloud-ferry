@@ -39,3 +39,6 @@ agent-work/
 *.log
 .DS_Store
 **/._*
+
+# Locally built binary
+/cloudferry

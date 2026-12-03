@@ -17,13 +17,14 @@ import (
 )
 
 type fakeRC struct {
-	mu        sync.Mutex
-	calls     []string
-	inputs    []map[string]any
-	responses map[string]any
-	errors    map[string]error
-	statItems map[string]any
-	onCall    func(method string)
+	mu          sync.Mutex
+	calls       []string
+	inputs      []map[string]any
+	responses   map[string]any
+	errors      map[string]error
+	statItems   map[string]any
+	jobStatuses map[int64]any
+	onCall      func(method string)
 }
 
 func (f *fakeRC) Call(_ context.Context, method string, in, out any) error {
@@ -44,6 +45,13 @@ func (f *fakeRC) Call(_ context.Context, method string, in, out any) error {
 		remote, _ := input["remote"].(string)
 		if item, exists := f.statItems[remote]; exists {
 			response, ok = map[string]any{"item": item}, true
+		}
+	}
+	if method == "job/status" && f.jobStatuses != nil {
+		if id, exists := input["jobid"].(int64); exists {
+			if status, found := f.jobStatuses[id]; found {
+				response, ok = status, true
+			}
 		}
 	}
 	f.mu.Unlock()
@@ -157,10 +165,57 @@ func newTestManager(t *testing.T) (*Manager, *fakeRC, *store.Store) {
 		"sync/sync":        map[string]any{"jobid": 8},
 		"core/stats":       map[string]any{"bytes": 100, "totalBytes": 1000, "speed": 50, "transfers": 2, "totalTransfers": 10, "eta": 18},
 		"job/status":       map[string]any{"finished": true, "success": true},
+		"job/list":         map[string]any{"executeId": "test-engine"},
 		"operations/stat":  map[string]any{"item": map[string]any{"IsDir": true}},
-		"operations/check": map[string]any{"hashType": "md5", "match": []string{"ok/1", "ok/2"}, "differ": []string{"a/b"}, "missingOnDst": []string{}, "error": []string{}},
+		"operations/check": map[string]any{"hashType": "md5", "match": []string{}, "differ": []string{}, "missingOnDst": []string{}, "error": []string{}},
 	}}
 	return NewManager(st, fake, Options{Transfers: 4}), fake, st
+}
+
+// waitJobStatus waits for the asynchronous destination check (or any other
+// background transition) to reach want. The check is deliberately off the poll
+// loop, so tests must observe the record instead of assuming Poll is synchronous.
+func waitJobStatus(t *testing.T, st *store.Store, id, want string) store.Job {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		job, ok := st.Job(id)
+		if ok && job.Status == want {
+			return job
+		}
+		if time.Now().After(deadline) {
+			if ok {
+				t.Fatalf("job %s status = %q, want %q", id, job.Status, want)
+			}
+			t.Fatalf("job %s not found, want %q", id, want)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// waitJobDone waits for the automatic destination check to finish and returns
+// the settled record. It accepts any terminal status and lets the caller assert
+// which one it is.
+func waitJobSettled(t *testing.T, st *store.Store, id string) store.Job {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		job, ok := st.Job(id)
+		if ok {
+			switch job.Status {
+			case store.StatusDone, store.StatusPartial, store.StatusFailed,
+				store.StatusCanceled, store.StatusInterrupted:
+				return job
+			}
+		}
+		if time.Now().After(deadline) {
+			if ok {
+				t.Fatalf("job %s did not settle, status = %q", id, job.Status)
+			}
+			t.Fatalf("job %s not found", id)
+		}
+		time.Sleep(time.Millisecond)
+	}
 }
 
 func TestStartAndPollToDone(t *testing.T) {
@@ -183,13 +238,7 @@ func TestStartAndPollToDone(t *testing.T) {
 
 	manager.Poll(context.Background())
 
-	stored, ok := st.Job(job.ID)
-	if !ok {
-		t.Fatal("job not stored")
-	}
-	if stored.Status != store.StatusDone {
-		t.Fatalf("status = %q, error = %q", stored.Status, stored.Error)
-	}
+	stored := waitJobStatus(t, st, job.ID, store.StatusDone)
 	if stored.Stats.Bytes != 100 || stored.Stats.TotalBytes != 1000 {
 		t.Fatalf("stats = %+v", stored.Stats)
 	}
@@ -347,10 +396,7 @@ func TestRecoverFinalisesJobFinishedWhileDown(t *testing.T) {
 		t.Fatalf("recover: %v", err)
 	}
 
-	stored, _ := st.Job("j1")
-	if stored.Status != store.StatusDone {
-		t.Fatalf("status = %q, error = %q", stored.Status, stored.Error)
-	}
+	stored := waitJobStatus(t, st, "j1", store.StatusDone)
 	if stored.FinishedAt.IsZero() {
 		t.Fatal("finishedAt is not set")
 	}
@@ -465,7 +511,11 @@ func TestResumeRefusesWhenOldJobStatusIsUnknown(t *testing.T) {
 }
 
 func TestCheckSummarisesResult(t *testing.T) {
-	manager, _, st := newTestManager(t)
+	manager, fake, st := newTestManager(t)
+	fake.responses["operations/check"] = map[string]any{
+		"hashType": "md5", "match": []string{"ok/1", "ok/2"}, "differ": []string{"a/b"},
+		"missingOnDst": []string{}, "error": []string{},
+	}
 	job := store.Job{ID: "j1", Status: store.StatusDone, Source: "cf_a1:", Dest: "/downloads/yandex"}
 	if err := st.AddJob(job); err != nil {
 		t.Fatalf("add job: %v", err)
@@ -509,8 +559,8 @@ func TestTransferLimit(t *testing.T) {
 	if !ok {
 		t.Fatal("expected a limit for a temp dir")
 	}
-	if !strings.HasSuffix(limit, "G") && !strings.HasSuffix(limit, "M") {
-		t.Fatalf("limit = %q", limit)
+	if !strings.HasSuffix(limit, "B") {
+		t.Fatalf("limit = %q, want an exact byte budget", limit)
 	}
 }
 
@@ -537,9 +587,12 @@ func TestFailedJobStoresFileList(t *testing.T) {
 	}
 }
 
-func TestStopKeepsRunningWhenEngineUnreachable(t *testing.T) {
+// A stop that cannot be confirmed must not pretend the transfer is canceled:
+// the record stays stopping, keeps its destination busy, and a later poll
+// settles it once the engine answers.
+func TestStopStaysStoppingWhenEngineUnreachable(t *testing.T) {
 	manager, fake, st := newTestManager(t)
-	fake.errors = map[string]error{"job/stop": errors.New("connection refused")}
+	fake.errors = map[string]error{"job/stopgroup": errors.New("connection refused")}
 	if err := st.AddJob(store.Job{
 		ID: "j1", Status: store.StatusRunning, RcloneJobID: 7, Group: "migrate/j1",
 		Source: "cf_a1:", Dest: "/downloads/yandex",
@@ -547,13 +600,31 @@ func TestStopKeepsRunningWhenEngineUnreachable(t *testing.T) {
 		t.Fatalf("add job: %v", err)
 	}
 
-	if _, err := manager.Stop(context.Background(), "j1"); err == nil {
-		t.Fatal("expected stop failure")
+	if _, err := manager.Stop(context.Background(), "j1"); err != nil {
+		t.Fatalf("stop: %v", err)
 	}
 	stored, _ := st.Job("j1")
-	if stored.Status != store.StatusRunning {
-		t.Fatalf("status = %q", stored.Status)
+	if stored.Status != store.StatusStopping {
+		t.Fatalf("status = %q, want stopping", stored.Status)
 	}
+	// Poll returns false while the engine is unreachable; the record must still
+	// be stopping and the destination blocked.
+	if manager.Poll(context.Background()) {
+		t.Fatal("Poll reported a reachable engine while stopgroup failed")
+	}
+	stored, _ = st.Job("j1")
+	if stored.Status != store.StatusStopping {
+		t.Fatalf("status after failed poll = %q, want stopping", stored.Status)
+	}
+	if _, err := manager.Start(context.Background(), store.Account{ID: "a1", Remote: "cf_a1"}, Source{}, "/downloads/yandex", "copy"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("start into a stopping destination: err = %v, want ErrConflict", err)
+	}
+
+	// The engine returns and reports the transfer gone: the stop is confirmed.
+	delete(fake.errors, "job/stopgroup")
+	fake.errors = map[string]error{"job/status": &rc.APIError{Method: "job/status", Status: http.StatusNotFound, Body: "job not found"}}
+	manager.Poll(context.Background())
+	stored = waitJobStatus(t, st, "j1", store.StatusCanceled)
 }
 
 func TestStopWithoutRcloneJobCancelsLocally(t *testing.T) {
@@ -603,8 +674,11 @@ func TestPollMarksJobInterruptedWhenRcloneLostIt(t *testing.T) {
 	}
 	// The engine job is stopped before the record is declared interrupted, so
 	// a resume cannot start a second transfer into the same tree.
-	if got := fake.count("job/stop"); got != 1 {
-		t.Fatalf("job/stop calls = %d, want 1", got)
+	if got := fake.count("job/stopgroup"); got != 1 {
+		t.Fatalf("job/stopgroup calls = %d, want the attempt group stopped", got)
+	}
+	if got := fake.count("job/stop"); got != 0 {
+		t.Fatalf("job/stop calls = %d: numeric ids must not be stopped", got)
 	}
 }
 
@@ -689,7 +763,10 @@ func TestNextPollDelayDoublesAndCaps(t *testing.T) {
 	}
 }
 
-func TestPollDoesNotOverwriteCanceledJob(t *testing.T) {
+// A stale poll that still sees the old attempt finishing must not write its
+// stats. The transfer really finished successfully, so the result is verified
+// and becomes done; it is never a silent done and never a fake cancellation.
+func TestPollFinishingStoppingJobKeepsResult(t *testing.T) {
 	manager, fake, st := newTestManager(t)
 	stale := store.Job{
 		ID: "j1", Status: store.StatusRunning, RcloneJobID: 7, Group: "migrate/j1",
@@ -704,15 +781,12 @@ func TestPollDoesNotOverwriteCanceledJob(t *testing.T) {
 		t.Fatalf("stop: %v", err)
 	}
 
-	// A stale poll still sees the old attempt finishing. It must not turn the
-	// user's cancellation into "done".
+	// A stale poll still sees the old attempt finishing.
 	fake.responses["job/status"] = map[string]any{"finished": true, "success": true}
+	fake.responses["core/stats"] = map[string]any{"bytes": 400, "totalBytes": 1000}
 	manager.pollOne(context.Background(), stale)
 
-	stored, _ := st.Job("j1")
-	if stored.Status != store.StatusCanceled {
-		t.Fatalf("status = %q, want canceled", stored.Status)
-	}
+	stored := waitJobStatus(t, st, "j1", store.StatusDone)
 	if stored.Stats.Bytes != 0 {
 		t.Fatalf("stale stats were written: %+v", stored.Stats)
 	}
@@ -1435,10 +1509,10 @@ func TestDestConflictCoversNesting(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			manager, _, _ := newTestManager(t)
 			account := store.Account{ID: "a1", Remote: "cf_a1"}
-			if _, err := manager.Start(context.Background(), account, Source{}, tc.first, "copy"); err != nil {
+			if _, err := manager.Start(context.Background(), account, Source{ExpectedBytes: 1}, tc.first, "copy"); err != nil {
 				t.Fatalf("first start: %v", err)
 			}
-			_, err := manager.Start(context.Background(), account, Source{}, tc.second, "copy")
+			_, err := manager.Start(context.Background(), account, Source{ExpectedBytes: 1}, tc.second, "copy")
 			if tc.conflict && !errors.Is(err, ErrConflict) {
 				t.Fatalf("err = %v, want ErrConflict", err)
 			}
@@ -1605,12 +1679,25 @@ func TestPollInterruptsJobAfterStatusErrorGrace(t *testing.T) {
 
 	manager.Poll(context.Background())
 	manager.Poll(context.Background())
-
 	stored, _ := st.Job("j1")
+	if stored.Status != store.StatusRunning {
+		t.Fatalf("status = %q, want running while the stop is unconfirmed", stored.Status)
+	}
+	// The engine answers that the job is gone; now the interruption is safe.
+	delete(fake.errors, "job/status")
+	fake.errors["job/status"] = &rc.APIError{Method: "job/status", Status: http.StatusNotFound, Body: "job not found"}
+	fake.responses["job/list"] = map[string]any{"executeId": "", "jobids": []int{}}
+	for i := 0; i < maxStatusFailures; i++ {
+		manager.Poll(context.Background())
+	}
+	stored, _ = st.Job("j1")
 	if stored.Status != store.StatusInterrupted {
 		t.Fatalf("status = %q, want interrupted", stored.Status)
 	}
-	if fake.count("job/stop") != 1 {
-		t.Fatalf("job/stop calls = %d, want 1", fake.count("job/stop"))
+	if fake.count("job/stopgroup") != 2 {
+		t.Fatalf("job/stopgroup calls = %d, want 2", fake.count("job/stopgroup"))
+	}
+	if fake.count("job/stop") != 0 {
+		t.Fatalf("job/stop calls = %d: numeric ids must not be stopped", fake.count("job/stop"))
 	}
 }

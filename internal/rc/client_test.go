@@ -113,7 +113,7 @@ func TestCallRejectsMethodsOutsideAllowlist(t *testing.T) {
 	// removed from it, starting with the ones that never had a caller.
 	for _, method := range []string{
 		"core/command", "config/dump", "config/setpath", "operations/getfile", "mount/mount",
-		"job/list", "operations/fsinfo", "config/update", "config/listremotes", "config/providers",
+		"operations/fsinfo", "config/update", "config/listremotes", "config/providers",
 	} {
 		err := client.Call(context.Background(), method, nil, nil)
 		if !errors.Is(err, ErrMethodNotAllowed) {
@@ -278,7 +278,7 @@ func TestStreamCallSurfacesNon200(t *testing.T) {
 
 func TestStreamCallRejectsDisallowedMethod(t *testing.T) {
 	client := NewClient(filepath.Join(t.TempDir(), "missing.sock"), "", "")
-	err := client.StreamCall(context.Background(), "job/list", nil, func(string, *json.Decoder) error { return nil })
+	err := client.StreamCall(context.Background(), "core/command", nil, func(string, *json.Decoder) error { return nil })
 	if !errors.Is(err, ErrMethodNotAllowed) {
 		t.Fatalf("err = %v, want ErrMethodNotAllowed", err)
 	}
@@ -288,7 +288,15 @@ func TestJobStopgroupIsAllowed(t *testing.T) {
 	if !Allowed("job/stopgroup") {
 		t.Fatal("job/stopgroup must be in the allowlist: launch cleanup depends on it")
 	}
-	if !Allowed("job/stop") {
-		t.Fatal("job/stop must stay in the allowlist")
+	if Allowed("job/stop") {
+		t.Fatal("job/stop must not be in the allowlist: numeric ids are unsafe after a restart")
+	}
+}
+
+// job/list is read-only and is the only way to map a job id to the rclone
+// instance that owns it after a restart. The manager must be able to call it.
+func TestJobListIsAllowed(t *testing.T) {
+	if !Allowed("job/list") {
+		t.Fatal("job/list must be in the allowlist: stop confirmation depends on it")
 	}
 }

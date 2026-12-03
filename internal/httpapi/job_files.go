@@ -26,8 +26,10 @@ import (
 // it already exists in Dest (a resumed job updates it in place), a file
 // present in Dest but not active is "done", everything else is "pending". The
 // list is built from the selected source (SourcePaths/SourceFiles, or the legacy
-// Source), never from Dest alone, so a running job can show what is still
-// waiting. The page is cut only after the whole known list is sorted, therefore
+// Source), never from Dest alone, so an active job can show what is still
+// waiting. A stopping job keeps the active overlay until the engine confirms
+// the stop; partial and other terminal results show the final destination
+// state. The page is cut only after the whole known list is sorted, therefore
 // offset and limit are stable for an unchanged source.
 const (
 	jobFilesDefaultLimit = 100
@@ -881,7 +883,9 @@ func (d *jobFilesDest) stat(rel string) (int64, bool) {
 // exact group of this job is asked for; a failed call or an unknown group means
 // there is no reliable active state, so the answer stays done/pending.
 func (s *Server) jobFilesActive(parent context.Context, job store.Job) map[string]int64 {
-	if s.cfg.Rclone == nil || job.Status != store.StatusRunning || job.Group == "" {
+	// A stopping job may still be writing until the engine confirms the stop,
+	// so its files must not all look done. Verifying has no transfer to show.
+	if s.cfg.Rclone == nil || (job.Status != store.StatusRunning && job.Status != store.StatusStopping) || job.Group == "" {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(parent, jobFilesStatsTimeout)
@@ -928,8 +932,8 @@ func jobFileActive(active map[string]int64, rel, legacyPrefix string) (int64, bo
 // page of the cached source tree. Active wins over done: a resumed job copies
 // over a file that already exists in Dest and rclone is updating it right now,
 // so the panel must say "active" instead of showing the stale "done". The
-// active map is non-empty only for a running job, so a finished job keeps the
-// done/pending overlay. The destination lookup still supplies the size of a
+// active map is non-empty only for a running or stopping job, so a finished
+// job keeps the done/pending overlay. The destination lookup still supplies the size of a
 // file that is also present there. The manifest is already sorted, so the
 // answer keeps the stable order of the pagination contract without sorting
 // again, and only the entries in [start, end) get a destination lookup.

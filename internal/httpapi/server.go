@@ -528,7 +528,9 @@ func (s *Server) handleDeleteAccount(w http.ResponseWriter, r *http.Request) {
 		// LaunchUncertain means an earlier engine call was not confirmed: it may
 		// still be running and keeps the destination blocked. Deleting the
 		// account would orphan that marker and make Resume answer 404 for ever.
-		if job.AccountID == id && (job.Status == store.StatusRunning || job.Status == store.StatusQueued || job.LaunchUncertain) {
+		active := job.Status == store.StatusRunning || job.Status == store.StatusQueued ||
+			job.Status == store.StatusStopping || job.Status == store.StatusVerifying
+		if job.AccountID == id && (active || job.LaunchUncertain) {
 			writeError(w, http.StatusConflict, "Сначала остановите скачивание из этого облака.")
 			return
 		}
@@ -719,6 +721,10 @@ type createJobRequest struct {
 	ExcludedFolders []string  `json:"excludedFolders"`
 	DestPath        string    `json:"destPath"`
 	Mode            string    `json:"mode"`
+	// ExpectedBytes is the source volume measured by preflight. The manager
+	// stores it with the job and uses it to cap the transfer budget; zero
+	// means the size is unknown.
+	ExpectedBytes int64 `json:"expectedBytes"`
 	// ClientToken is an optional client-generated key that makes a retry safe:
 	// the same key returns the job it already created instead of starting a
 	// second download. The Idempotency-Key header wins over this field.
@@ -749,6 +755,11 @@ func (s *Server) handleCreateJob(w http.ResponseWriter, r *http.Request) {
 		s.sourceError(w, err)
 		return
 	}
+	if req.ExpectedBytes < 0 {
+		writeError(w, http.StatusBadRequest, "Объём скачивания не может быть отрицательным.")
+		return
+	}
+	src.ExpectedBytes = req.ExpectedBytes
 	dst, err := s.cleanDestPath(req.DestPath)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -786,6 +797,9 @@ func (s *Server) handleCreateJob(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, jobs.ErrSourceNotFound):
 		sourceNotFound(w, sourceField(src), err)
 		return
+	case isLaunchDiskError(err):
+		s.failLaunchDisk(w, err)
+		return
 	case err != nil:
 		s.failJob(w, err, "Не удалось начать скачивание. Попробуйте ещё раз.")
 		return
@@ -799,22 +813,40 @@ func (s *Server) handleCreateJob(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleStopJob(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.cfg.Store.Job(r.PathValue("id")); !ok {
+	id := r.PathValue("id")
+	if _, ok := s.cfg.Store.Job(id); !ok {
 		writeError(w, http.StatusNotFound, "Скачивание не найдено. Обновите страницу.")
 		return
 	}
 	ctx, cancel := contextWithTimeout(r, 30*time.Second)
 	defer cancel()
-	warning, err := s.cfg.Jobs.Stop(ctx, r.PathValue("id"))
+	_, err := s.cfg.Jobs.Stop(ctx, id)
+	if err != nil {
+		if _, still := s.cfg.Store.Job(id); !still {
+			writeError(w, http.StatusNotFound, "Скачивание не найдено. Обновите страницу.")
+			return
+		}
+	}
 	if errors.Is(err, jobs.ErrConflict) {
 		writeError(w, http.StatusConflict, "Состояние скачивания изменилось. Обновите список и попробуйте ещё раз.")
 		return
 	}
 	if err != nil {
-		s.failJob(w, err, "Не удалось остановить скачивание. Обновите страницу и попробуйте снова.")
+		// Stop answers as soon as the request is recorded. An engine that cannot
+		// confirm the stop does not fail the request: the job stays stopping and
+		// the poll loop settles it. A write of that record is a local state
+		// failure, so it is always 500 and never 502.
+		s.fail(w, http.StatusInternalServerError, "Не удалось сохранить состояние. Обновите страницу и попробуйте снова.", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"stopped": r.PathValue("id"), "warning": warning})
+	// The operation is accepted even when the engine has not stopped the
+	// transfer yet. The answer names the current record so the UI can keep
+	// polling instead of pretending the job is already paused.
+	payload := map[string]any{"stopped": id, "warning": ""}
+	if current, ok := s.cfg.Store.Job(id); ok {
+		mergePublicJob(payload, current)
+	}
+	writeJSON(w, http.StatusOK, payload)
 }
 
 func (s *Server) handleResumeJob(w http.ResponseWriter, r *http.Request) {
@@ -869,6 +901,10 @@ func (s *Server) handleResumeJob(w http.ResponseWriter, r *http.Request) {
 		sourceFileNotFound(w, err)
 		return
 	}
+	if isLaunchDiskError(err) {
+		s.failLaunchDisk(w, err)
+		return
+	}
 	if err != nil {
 		s.failJob(w, err, "Не удалось продолжить скачивание. Возможно, облако отключено — подключите его заново.")
 		return
@@ -885,7 +921,7 @@ func (s *Server) handleCheckJob(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	result, err := s.cfg.Jobs.Check(ctx, r.PathValue("id"))
 	if errors.Is(err, jobs.ErrConflict) {
-		writeError(w, http.StatusConflict, "Проверить можно только завершённое или прерванное скачивание, и только один раз.")
+		writeError(w, http.StatusConflict, "Проверить можно только завершённое, частичное или прерванное скачивание, и только один раз.")
 		return
 	}
 	if err != nil {
@@ -907,7 +943,7 @@ func (s *Server) handleWidget(w http.ResponseWriter, r *http.Request) {
 		"progress":      0,
 	}
 	for _, job := range jobList {
-		if job.Status != store.StatusRunning {
+		if job.Status != store.StatusRunning && job.Status != store.StatusStopping && job.Status != store.StatusVerifying {
 			continue
 		}
 		progress := 0.0
@@ -917,9 +953,18 @@ func (s *Server) handleWidget(w http.ResponseWriter, r *http.Request) {
 				progress = 1
 			}
 		}
-		widget["text"] = fmt.Sprintf("%s из %s · %s/с",
-			humanBytes(job.Stats.Bytes), humanBytes(job.Stats.TotalBytes), humanBytes(int64(job.Stats.Speed)))
-		widget["progressLabel"] = "Скачивание"
+		switch job.Status {
+		case store.StatusStopping:
+			widget["text"] = "Останавливаем…"
+			widget["progressLabel"] = "Остановка"
+		case store.StatusVerifying:
+			widget["text"] = "Проверяем файлы…"
+			widget["progressLabel"] = "Проверка"
+		default:
+			widget["text"] = fmt.Sprintf("%s из %s · %s/с",
+				humanBytes(job.Stats.Bytes), humanBytes(job.Stats.TotalBytes), humanBytes(int64(job.Stats.Speed)))
+			widget["progressLabel"] = "Скачивание"
+		}
 		widget["progress"] = progress
 		break
 	}
@@ -1044,6 +1089,45 @@ func (s *Server) failJob(w http.ResponseWriter, err error, message string) {
 		return
 	}
 	s.fail(w, http.StatusBadGateway, message, err)
+}
+
+// isLaunchDiskError reports whether a launch failed because of the local
+// destination volume. These are not engine outages: the user can free space or
+// pick another folder.
+func isLaunchDiskError(err error) bool {
+	return errors.Is(err, jobs.ErrNoSpace) || errors.Is(err, jobs.ErrDiskUnknown)
+}
+
+func (s *Server) failLaunchDisk(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, jobs.ErrNoSpace):
+		s.fail(w, http.StatusInsufficientStorage,
+			"В папке назначения не хватает свободного места. Освободите место или выберите другую папку.", err)
+	case errors.Is(err, jobs.ErrDiskUnknown):
+		s.fail(w, http.StatusServiceUnavailable,
+			"Не удалось определить свободное место в папке назначения. Попробуйте ещё раз.", err)
+	default:
+		s.failJob(w, err, "Не удалось начать скачивание. Попробуйте ещё раз.")
+	}
+}
+
+// mergePublicJob flattens the public job fields into payload without replacing
+// keys that already describe the operation (stopped, warning).
+func mergePublicJob(payload map[string]any, job store.Job) {
+	raw, err := json.Marshal(publicJob(job))
+	if err != nil {
+		return
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return
+	}
+	for key, value := range fields {
+		if _, exists := payload[key]; !exists {
+			payload[key] = value
+		}
+	}
+	payload["job"] = publicJob(job)
 }
 
 // isStoreFailure reports whether err came from writing state.json rather than
