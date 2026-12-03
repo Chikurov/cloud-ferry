@@ -111,11 +111,15 @@ type Job struct {
 	// ExpectedBytes is the source volume measured by preflight before the job
 	// started. It caps MaxTransfer so one job cannot claim more than it needs;
 	// zero (also in state files written by older builds) means "unknown".
-	ExpectedBytes int64  `json:"expectedBytes,omitempty"`
-	Status        string `json:"status"`
-	Group         string `json:"group"`
-	RcloneJobID   int64  `json:"rcloneJobId"`
-	ExecuteID     string `json:"executeId,omitempty"`
+	ExpectedBytes int64 `json:"expectedBytes,omitempty"`
+	// SpaceLimit is the exact MaxTransfer value given to rclone for this
+	// attempt. It is persisted so a restart can restore the remaining write
+	// budget without guessing or clamping the engine's existing limit.
+	SpaceLimit  int64  `json:"spaceLimit,omitempty"`
+	Status      string `json:"status"`
+	Group       string `json:"group"`
+	RcloneJobID int64  `json:"rcloneJobId"`
+	ExecuteID   string `json:"executeId,omitempty"`
 	// LaunchUncertain marks an attempt whose engine call was never confirmed:
 	// rclone may have accepted sync/copy even though no job id was recorded.
 	// While it is set, the record may stand for a live engine job, so a new

@@ -781,3 +781,63 @@ func TestStopDuringLocalSpaceFailureCancelsWithoutBlock(t *testing.T) {
 		t.Fatalf("sync/copy calls = %d, want only the retry", fake.count("sync/copy"))
 	}
 }
+
+// Written bytes have already reduced free space; the reservation must shrink
+// by the same amount instead of being subtracted at full size again.
+func TestVolumeBudgetSubtractsOnlyUnusedReservation(t *testing.T) {
+	manager, fake, st := newTestManager(t)
+	manager.deviceKey = func(string) (string, error) { return "vol", nil }
+	manager.diskUsage = func(string) (uint64, uint64, error) { return 100, 100, nil }
+	account := store.Account{ID: "a1", Remote: "cf_a1"}
+	first, err := manager.Start(context.Background(), account, Source{ExpectedBytes: 60}, "/downloads/a", "copy")
+	if err != nil {
+		t.Fatalf("first start: %v", err)
+	}
+	if err := st.UpdateJob(first.ID, func(j *store.Job) bool { j.Stats.Bytes = 50; return true }); err != nil {
+		t.Fatalf("set stats: %v", err)
+	}
+	manager.diskUsage = func(string) (uint64, uint64, error) { return 50, 100, nil }
+	if _, err := manager.Start(context.Background(), account, Source{ExpectedBytes: 20}, "/downloads/b", "copy"); err != nil {
+		t.Fatalf("second start: %v", err)
+	}
+	if got := fake.launchConfigOf(t, "/downloads/b")["MaxTransfer"]; got != "20B" {
+		t.Fatalf("second MaxTransfer = %v, want 20B", got)
+	}
+}
+
+// Restoring reservations must preserve rclone's already-issued limits even if
+// the current free space is lower; clamping could overcommit the volume.
+func TestRestoreReservationsDoesNotClampActiveLimits(t *testing.T) {
+	manager, _, st := newTestManager(t)
+	manager.deviceKey = func(string) (string, error) { return "vol", nil }
+	manager.diskUsage = func(string) (uint64, uint64, error) { return 100, 100, nil }
+	for _, id := range []string{"a", "b"} {
+		if err := st.AddJob(store.Job{
+			ID: id, Status: store.StatusRunning, Group: "g-" + id, Dest: "/downloads/" + id,
+			SpaceLimit: 70, Source: "cf_a1:",
+		}); err != nil {
+			t.Fatalf("add %s: %v", id, err)
+		}
+	}
+	manager.restoreReservations()
+	if _, err := manager.reserveForLaunch(store.Job{ID: "c", Group: "g-c", Dest: "/downloads/c", ExpectedBytes: 20}); !errors.Is(err, ErrNoSpace) {
+		t.Fatalf("new reservation: err = %v, want ErrNoSpace", err)
+	}
+}
+
+// If Stop moved the job to stopping while the launch was in flight, a
+// confirmed engine stop must finish the pause immediately.
+func TestConfirmedStopDuringAbandonedLaunchCancels(t *testing.T) {
+	manager, _, st := newTestManager(t)
+	if err := st.AddJob(store.Job{
+		ID: "j1", Status: store.StatusStopping, Group: "g1", Source: "cf_a1:", Dest: "/downloads/x",
+		LaunchUncertain: true, LaunchExecuteID: "old-engine",
+	}); err != nil {
+		t.Fatalf("add: %v", err)
+	}
+	manager.abandonLaunchWindow("j1", "g1", errors.New("launch window lost"), true)
+	stored, _ := st.Job("j1")
+	if stored.Status != store.StatusCanceled || stored.LaunchUncertain {
+		t.Fatalf("stored = %+v, want canceled without uncertainty", stored)
+	}
+}

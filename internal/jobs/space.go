@@ -10,12 +10,12 @@ import (
 	"cloudferry/internal/store"
 )
 
-// spaceReservation is how many bytes one attempt may still write on a volume.
-// The amount is the rclone MaxTransfer value, so it is an upper bound rather
-// than a guess: a second job on the same volume sees the remainder only.
+// spaceReservation is the exact MaxTransfer value one attempt may still write
+// on a volume. The remaining part is computed from the attempt's live stats so
+// bytes already written are not reserved twice.
 type spaceReservation struct {
 	group string
-	bytes uint64
+	limit uint64
 }
 
 // ErrNoSpace means the destination volume has no budget left for a transfer.
@@ -29,11 +29,6 @@ var ErrDiskUnknown = errors.New("не удалось определить сво
 // reserveForLaunch measures the destination volume and reserves a share for
 // job. The returned string is the rclone MaxTransfer value. The reservation is
 // held until the attempt finishes or its stop is confirmed.
-//
-// The budget is the free space minus reservations of other attempts on the
-// same volume, with the usual ten-percent safety margin. ExpectedBytes, when
-// known from preflight, caps the share so one job does not reserve a whole
-// disk for a small transfer. An unknown expected size reserves the budget.
 func (m *Manager) reserveForLaunch(job store.Job) (string, error) {
 	m.spaceMu.Lock()
 	defer m.spaceMu.Unlock()
@@ -49,25 +44,18 @@ func (m *Manager) reserveForLaunch(job store.Job) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%w: %v", ErrDiskUnknown, err)
 	}
-	// The ten-percent safety margin belongs to the whole volume, not to each
-	// job separately. Compute the volume budget first, then subtract reservations.
+	if len(m.blockedSpace[device]) > 0 {
+		return "", ErrNoSpace
+	}
 	totalBudget := disk.TransferLimit(free)
-	reserved := m.reservedOnLocked(device)
+	reserved := m.remainingOnLocked(device)
 	if reserved >= totalBudget {
 		return "", ErrNoSpace
 	}
 	budget := totalBudget - reserved
-	if budget == 0 {
-		return "", ErrNoSpace
-	}
 	want := budget
 	if job.ExpectedBytes > 0 {
 		expected := uint64(job.ExpectedBytes)
-		// ExpectedBytes is the whole source, not the remaining bytes: a
-		// non-empty destination or a resumed partial download can need much
-		// less. Cap the share at the expected size when it fits, but do not
-		// reject a job just because the source total exceeds the current
-		// budget; the engine will stop at the exact MaxTransfer.
 		if expected < want {
 			want = expected
 		}
@@ -82,13 +70,25 @@ func (m *Manager) reserveForLaunch(job store.Job) (string, error) {
 	if m.reservations[device] == nil {
 		m.reservations[device] = map[string]spaceReservation{}
 	}
-	m.reservations[device][job.ID] = spaceReservation{group: job.Group, bytes: actual}
+	m.reservations[device][job.ID] = spaceReservation{group: job.Group, limit: actual}
+	if err := m.store.UpdateJob(job.ID, func(j *store.Job) bool {
+		if j.Group != job.Group || (j.Status != store.StatusQueued && j.Status != store.StatusStopping) {
+			return false
+		}
+		j.SpaceLimit = int64(actual)
+		return true
+	}); err != nil {
+		delete(m.reservations[device], job.ID)
+		if len(m.reservations[device]) == 0 {
+			delete(m.reservations, device)
+		}
+		return "", fmt.Errorf("%w: save reservation: %v", ErrDiskUnknown, err)
+	}
 	return limit, nil
 }
 
-// releaseSpace frees the reservation of one attempt. An empty group releases
-// every reservation of the job, which is what Resume needs when the previous
-// attempt is abandoned. It is safe to call more than once.
+// releaseSpace frees the reservation of one attempt. The persisted SpaceLimit
+// is cleared as well; the next attempt gets a new value from reserveForLaunch.
 func (m *Manager) releaseSpace(id, group string) {
 	m.spaceMu.Lock()
 	defer m.spaceMu.Unlock()
@@ -102,6 +102,19 @@ func (m *Manager) releaseSpace(id, group string) {
 			delete(m.reservations, device)
 		}
 	}
+	for device, jobs := range m.blockedSpace {
+		delete(jobs, id)
+		if len(jobs) == 0 {
+			delete(m.blockedSpace, device)
+		}
+	}
+	_ = m.store.UpdateJob(id, func(j *store.Job) bool {
+		if group != "" && j.Group != group {
+			return false
+		}
+		j.SpaceLimit = 0
+		return true
+	})
 }
 
 // releaseAllSpace drops reservations of every attempt of a job.
@@ -109,83 +122,56 @@ func (m *Manager) releaseAllSpace(id string) {
 	m.releaseSpace(id, "")
 }
 
-// reservedOnLocked sums reservations for a volume; spaceMu must be held.
-func (m *Manager) reservedOnLocked(device string) uint64 {
+// remainingOnLocked sums how much active attempts may still write on a volume.
+func (m *Manager) remainingOnLocked(device string) uint64 {
 	var total uint64
-	for _, reservation := range m.reservations[device] {
-		if ^uint64(0)-total < reservation.bytes {
+	for id, reservation := range m.reservations[device] {
+		remaining := reservation.limit
+		if job, ok := m.store.Job(id); ok && job.Stats.Bytes > 0 {
+			written := uint64(job.Stats.Bytes)
+			if written >= remaining {
+				remaining = 0
+			} else {
+				remaining -= written
+			}
+		}
+		if ^uint64(0)-total < remaining {
 			return ^uint64(0)
 		}
-		total += reservation.bytes
+		total += remaining
 	}
 	return total
 }
 
-// restoreReservations rebuilds the in-memory budget after a restart. Running
-// and stopping attempts are already writing, so their remaining expected bytes
-// are reserved again; the result is best effort because the disk may have
-// changed while the app was down. Unknown-size attempts are left unreserved.
+// restoreReservations rebuilds the in-memory budget after a restart. The
+// persisted SpaceLimit is the limit rclone is already using; restoring it must
+// not clamp it to the current free space, because clamping would under-count
+// what active jobs can still write. Unknown limits block the volume.
 func (m *Manager) restoreReservations() {
 	for _, job := range m.store.Jobs() {
 		active := job.Status == store.StatusRunning || job.Status == store.StatusStopping
 		if !active && !job.LaunchUncertain {
 			continue
 		}
-		var remaining uint64
-		if job.ExpectedBytes > 0 {
-			remaining = uint64(job.ExpectedBytes)
-			if job.Stats.Bytes > 0 && job.Stats.Bytes < int64(remaining) {
-				remaining -= uint64(job.Stats.Bytes)
-			}
-		} else {
-			// Unknown size: reserve the whole remaining volume budget. This is
-			// deliberately conservative; a launch that may still be writing
-			// must not let another job claim the same bytes.
-			free, _, err := m.diskUsage(job.Dest)
-			if err != nil {
-				continue
-			}
-			remaining = free
-		}
-		if err := m.reserveKnown(job, remaining); err != nil {
+		device, err := m.deviceKey(job.Dest)
+		if err != nil {
 			continue
 		}
+		if job.SpaceLimit <= 0 {
+			if m.blockedSpace[device] == nil {
+				m.blockedSpace[device] = map[string]struct{}{}
+			}
+			m.blockedSpace[device][job.ID] = struct{}{}
+			continue
+		}
+		if m.reservations == nil {
+			m.reservations = map[string]map[string]spaceReservation{}
+		}
+		if m.reservations[device] == nil {
+			m.reservations[device] = map[string]spaceReservation{}
+		}
+		m.reservations[device][job.ID] = spaceReservation{group: job.Group, limit: uint64(job.SpaceLimit)}
 	}
-}
-
-// reserveKnown reserves bytes on the job's volume without measuring the
-// expected size again. It is used to re-establish reservations at startup.
-func (m *Manager) reserveKnown(job store.Job, bytes uint64) error {
-	m.spaceMu.Lock()
-	defer m.spaceMu.Unlock()
-	device, err := m.deviceKey(job.Dest)
-	if err != nil {
-		return err
-	}
-	free, _, err := m.diskUsage(job.Dest)
-	if err != nil {
-		return err
-	}
-	totalBudget := disk.TransferLimit(free)
-	reserved := m.reservedOnLocked(device)
-	if reserved >= totalBudget {
-		return nil
-	}
-	available := totalBudget - reserved
-	if bytes > available {
-		bytes = available
-	}
-	if bytes == 0 {
-		return nil
-	}
-	if m.reservations == nil {
-		m.reservations = map[string]map[string]spaceReservation{}
-	}
-	if m.reservations[device] == nil {
-		m.reservations[device] = map[string]spaceReservation{}
-	}
-	m.reservations[device][job.ID] = spaceReservation{group: job.Group, bytes: bytes}
-	return nil
 }
 
 // sizeLimit formats an exact byte budget as an rclone SizeSuffix. It must not
