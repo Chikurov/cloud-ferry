@@ -841,3 +841,54 @@ func TestConfirmedStopDuringAbandonedLaunchCancels(t *testing.T) {
 		t.Fatalf("stored = %+v, want canceled without uncertainty", stored)
 	}
 }
+
+// The reservation is read before free space; if progress advances between the
+// reads, the resulting budget must be the conservative one, not the stale
+// free-space value paired with a newer reservation.
+func TestBudgetReadsReservationsBeforeFreeSpace(t *testing.T) {
+	manager, fake, st := newTestManager(t)
+	manager.deviceKey = func(string) (string, error) { return "vol", nil }
+	manager.diskUsage = func(string) (uint64, uint64, error) { return 100, 100, nil }
+	account := store.Account{ID: "a1", Remote: "cf_a1"}
+	first, err := manager.Start(context.Background(), account, Source{ExpectedBytes: 60}, "/downloads/a", "copy")
+	if err != nil {
+		t.Fatalf("first start: %v", err)
+	}
+	manager.diskUsage = func(string) (uint64, uint64, error) {
+		if err := st.UpdateJob(first.ID, func(j *store.Job) bool { j.Stats.Bytes = 50; return true }); err != nil {
+			t.Fatalf("advance stats: %v", err)
+		}
+		return 100, 100, nil
+	}
+	if _, err := manager.Start(context.Background(), account, Source{ExpectedBytes: 80}, "/downloads/b", "copy"); err != nil {
+		t.Fatalf("second start: %v", err)
+	}
+	if got := fake.launchConfigOf(t, "/downloads/b")["MaxTransfer"]; got != "30B" {
+		t.Fatalf("second MaxTransfer = %v, want conservative 30B", got)
+	}
+}
+
+// A volume that cannot be resolved during restore stays as a pending
+// reservation; a later launch must restore it before allocating new space.
+func TestPendingRestoreCountsActiveReservation(t *testing.T) {
+	manager, fake, st := newTestManager(t)
+	manager.diskUsage = func(string) (uint64, uint64, error) { return 100, 100, nil }
+	manager.deviceKey = func(string) (string, error) { return "", errors.New("volume temporarily unavailable") }
+	if err := st.AddJob(store.Job{
+		ID: "old", Status: store.StatusRunning, Group: "g-old", Source: "cf_a1:",
+		Dest: "/downloads/old", SpaceLimit: 80,
+	}); err != nil {
+		t.Fatalf("add: %v", err)
+	}
+	manager.restoreReservations()
+	if len(manager.pendingSpace) != 1 {
+		t.Fatalf("pending reservations = %d, want 1", len(manager.pendingSpace))
+	}
+	manager.deviceKey = func(string) (string, error) { return "vol", nil }
+	if _, err := manager.Start(context.Background(), store.Account{ID: "a1", Remote: "cf_a1"}, Source{ExpectedBytes: 80}, "/downloads/new", "copy"); err != nil {
+		t.Fatalf("new start: %v", err)
+	}
+	if got := fake.launchConfigOf(t, "/downloads/new")["MaxTransfer"]; got != "10B" {
+		t.Fatalf("new MaxTransfer = %v, want 10B after restoring the active limit", got)
+	}
+}

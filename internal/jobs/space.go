@@ -33,6 +33,21 @@ func (m *Manager) reserveForLaunch(job store.Job) (string, error) {
 	m.spaceMu.Lock()
 	defer m.spaceMu.Unlock()
 
+	// Read reservations before free space. If stats advance between the two
+	// reads, free space can only be lower than the value paired with the older
+	// reservation; the opposite order can overestimate the available budget.
+	device, err := m.deviceKey(job.Dest)
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", ErrDiskUnknown, err)
+	}
+	m.retryPendingLocked()
+	if len(m.pendingSpace) > 0 {
+		return "", fmt.Errorf("%w: unresolved active reservations", ErrDiskUnknown)
+	}
+	if len(m.blockedSpace[device]) > 0 {
+		return "", ErrNoSpace
+	}
+	reserved := m.remainingOnLocked(device)
 	free, _, err := m.diskUsage(job.Dest)
 	if err != nil {
 		return "", fmt.Errorf("%w: %v", ErrDiskUnknown, err)
@@ -40,15 +55,7 @@ func (m *Manager) reserveForLaunch(job store.Job) (string, error) {
 	if free == 0 {
 		return "", ErrNoSpace
 	}
-	device, err := m.deviceKey(job.Dest)
-	if err != nil {
-		return "", fmt.Errorf("%w: %v", ErrDiskUnknown, err)
-	}
-	if len(m.blockedSpace[device]) > 0 {
-		return "", ErrNoSpace
-	}
 	totalBudget := disk.TransferLimit(free)
-	reserved := m.remainingOnLocked(device)
 	if reserved >= totalBudget {
 		return "", ErrNoSpace
 	}
@@ -102,6 +109,7 @@ func (m *Manager) releaseSpace(id, group string) {
 			delete(m.reservations, device)
 		}
 	}
+	delete(m.pendingSpace, id)
 	for device, jobs := range m.blockedSpace {
 		delete(jobs, id)
 		if len(jobs) == 0 {
@@ -143,6 +151,41 @@ func (m *Manager) remainingOnLocked(device string) uint64 {
 	return total
 }
 
+// retryPendingLocked retries active reservations whose volume was unavailable
+// during startup. spaceMu must be held. If any remain, callers must fail closed.
+func (m *Manager) retryPendingLocked() {
+	for id, job := range m.pendingSpace {
+		device, err := m.deviceKey(job.Dest)
+		if err != nil {
+			continue
+		}
+		if job.SpaceLimit <= 0 {
+			if m.blockedSpace[device] == nil {
+				m.blockedSpace[device] = map[string]struct{}{}
+			}
+			m.blockedSpace[device][id] = struct{}{}
+			delete(m.pendingSpace, id)
+			continue
+		}
+		if m.reservations == nil {
+			m.reservations = map[string]map[string]spaceReservation{}
+		}
+		if m.reservations[device] == nil {
+			m.reservations[device] = map[string]spaceReservation{}
+		}
+		m.reservations[device][id] = spaceReservation{group: job.Group, limit: uint64(job.SpaceLimit)}
+		delete(m.pendingSpace, id)
+	}
+}
+
+// retryPendingSpace is the background retry used by Poll; it does not require
+// a new launch to make a recovered volume visible.
+func (m *Manager) retryPendingSpace() {
+	m.spaceMu.Lock()
+	defer m.spaceMu.Unlock()
+	m.retryPendingLocked()
+}
+
 // restoreReservations rebuilds the in-memory budget after a restart. The
 // persisted SpaceLimit is the limit rclone is already using; restoring it must
 // not clamp it to the current free space, because clamping would under-count
@@ -155,6 +198,7 @@ func (m *Manager) restoreReservations() {
 		}
 		device, err := m.deviceKey(job.Dest)
 		if err != nil {
+			m.pendingSpace[job.ID] = job
 			continue
 		}
 		if job.SpaceLimit <= 0 {

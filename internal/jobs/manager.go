@@ -398,6 +398,10 @@ type Manager struct {
 	spaceMu      sync.Mutex
 	reservations map[string]map[string]spaceReservation
 	blockedSpace map[string]map[string]struct{}
+	// pendingSpace holds active attempts whose volume could not be resolved at
+	// startup. New launches stay blocked until every such reservation is
+	// restored or the attempt is confirmed finished.
+	pendingSpace map[string]store.Job
 	diskUsage    func(string) (uint64, uint64, error)
 	deviceKey    func(string) (string, error)
 
@@ -424,6 +428,7 @@ func NewManager(st *store.Store, client Caller, opts Options) *Manager {
 		launching:        map[string]struct{}{},
 		reservations:     map[string]map[string]spaceReservation{},
 		blockedSpace:     map[string]map[string]struct{}{},
+		pendingSpace:     map[string]store.Job{},
 		diskUsage:        disk.Usage,
 		deviceKey:        deviceKeyForPath,
 	}
@@ -1745,6 +1750,7 @@ func (m *Manager) settleUncertainJob(ctx context.Context, job store.Job) bool {
 // every status request: false means the engine is unreachable, so Run backs off
 // instead of hammering a socket that is still starting.
 func (m *Manager) Poll(ctx context.Context) bool {
+	m.retryPendingSpace()
 	reachable := true
 	for _, job := range m.store.Jobs() {
 		if job.LaunchUncertain && job.Status != store.StatusQueued && job.Status != store.StatusStopping {
