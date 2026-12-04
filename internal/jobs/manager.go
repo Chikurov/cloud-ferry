@@ -397,6 +397,11 @@ type Manager struct {
 	// cannot claim the same remaining bytes.
 	spaceMu      sync.Mutex
 	reservations map[string]map[string]spaceReservation
+	blockedSpace map[string]map[string]struct{}
+	// pendingSpace holds active attempts whose volume could not be resolved at
+	// startup. New launches stay blocked until every such reservation is
+	// restored or the attempt is confirmed finished.
+	pendingSpace map[string]store.Job
 	diskUsage    func(string) (uint64, uint64, error)
 	deviceKey    func(string) (string, error)
 
@@ -422,6 +427,8 @@ func NewManager(st *store.Store, client Caller, opts Options) *Manager {
 		verifying:        map[string]struct{}{},
 		launching:        map[string]struct{}{},
 		reservations:     map[string]map[string]spaceReservation{},
+		blockedSpace:     map[string]map[string]struct{}{},
+		pendingSpace:     map[string]store.Job{},
 		diskUsage:        disk.Usage,
 		deviceKey:        deviceKeyForPath,
 	}
@@ -1158,6 +1165,13 @@ func (m *Manager) launchQueuedWith(ctx context.Context, job store.Job, ignoreExi
 // uncertainty marker is cleared once the engine job is confirmed stopped.
 func (m *Manager) abandonLaunchWindow(id, group string, cause error, stopped bool) {
 	if stopped {
+		// Stop may have moved the record to stopping while sync/copy was in
+		// flight. The engine has now confirmed that no job remains; finish the
+		// user's pause instead of leaving a stopping/uncertain record.
+		if current, ok := m.store.Job(id); ok && current.Group == group && current.Status == store.StatusStopping {
+			m.markCanceled(current, "")
+			return
+		}
 		m.markFailed(id, group, cause)
 		m.clearLaunchUncertainIfTerminal(id, group)
 		return
@@ -1736,6 +1750,7 @@ func (m *Manager) settleUncertainJob(ctx context.Context, job store.Job) bool {
 // every status request: false means the engine is unreachable, so Run backs off
 // instead of hammering a socket that is still starting.
 func (m *Manager) Poll(ctx context.Context) bool {
+	m.retryPendingSpace()
 	reachable := true
 	for _, job := range m.store.Jobs() {
 		if job.LaunchUncertain && job.Status != store.StatusQueued && job.Status != store.StatusStopping {
