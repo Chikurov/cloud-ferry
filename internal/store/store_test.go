@@ -563,3 +563,24 @@ func TestRecoveryFromBackupResavesAndKeepsBackup(t *testing.T) {
 		t.Fatalf("accounts after reopen = %+v", accounts)
 	}
 }
+
+func TestLanguagePersistsAcrossOpen(t *testing.T) {
+	dir := t.TempDir()
+	st, err := Open(dir)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	if got := st.Language(); got != "ru" {
+		t.Fatalf("default language = %q, want ru", got)
+	}
+	if err := st.SetLanguage("en"); err != nil {
+		t.Fatalf("set language: %v", err)
+	}
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	if got := reopened.Language(); got != "en" {
+		t.Fatalf("language after reopen = %q, want en", got)
+	}
+}

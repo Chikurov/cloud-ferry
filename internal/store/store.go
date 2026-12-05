@@ -165,9 +165,16 @@ type Job struct {
 	FinishedAt   time.Time `json:"finishedAt"`
 }
 
+type Settings struct {
+	// Language is the last language chosen in the UI. It is stored so the
+	// server-rendered Umbrel widget can use the same language as the app.
+	Language string `json:"language,omitempty"`
+}
+
 type state struct {
 	Accounts []Account `json:"accounts"`
 	Jobs     []Job     `json:"jobs"`
+	Settings Settings  `json:"settings,omitempty"`
 }
 
 // Store is a tiny JSON-file store guarded by a mutex. It is intentionally
@@ -243,8 +250,9 @@ func decodeState(raw []byte) (state, error) {
 	}
 	_, hasAccounts := fields["accounts"]
 	_, hasJobs := fields["jobs"]
-	if !hasAccounts && !hasJobs {
-		return state{}, errors.New("state file has no accounts or jobs field")
+	_, hasSettings := fields["settings"]
+	if !hasAccounts && !hasJobs && !hasSettings {
+		return state{}, errors.New("state file has no accounts, jobs or settings field")
 	}
 	var st state
 	if err := json.Unmarshal(raw, &st); err != nil {
@@ -266,6 +274,30 @@ func (s *Store) Snapshot() ([]Account, []Job) {
 		jobs[i] = cloneJob(s.st.Jobs[i])
 	}
 	return accounts, jobs
+}
+
+// Language returns the saved UI language. Russian is the default for state
+// written by older versions and for a fresh installation.
+func (s *Store) Language() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.st.Settings.Language == "en" {
+		return "en"
+	}
+	return "ru"
+}
+
+// SetLanguage persists the UI language used by the server-rendered widget.
+func (s *Store) SetLanguage(language string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := s.st
+	next.Settings.Language = language
+	if err := s.saveLocked(next, true); err != nil {
+		return err
+	}
+	s.st = next
+	return nil
 }
 
 // cloneJob copies the reference fields of a job so the result shares no
@@ -319,7 +351,7 @@ func (s *Store) AddAccount(a Account) error {
 	accounts := make([]Account, len(s.st.Accounts)+1)
 	copy(accounts, s.st.Accounts)
 	accounts[len(s.st.Accounts)] = a
-	next := state{Accounts: accounts, Jobs: s.st.Jobs}
+	next := state{Accounts: accounts, Jobs: s.st.Jobs, Settings: s.st.Settings}
 	if err := s.saveLocked(next, true); err != nil {
 		return err
 	}
@@ -344,7 +376,7 @@ func (s *Store) UpdateAccount(id string, fn func(*Account) bool) error {
 		accounts := make([]Account, len(s.st.Accounts))
 		copy(accounts, s.st.Accounts)
 		accounts[i] = updated
-		next := state{Accounts: accounts, Jobs: s.st.Jobs}
+		next := state{Accounts: accounts, Jobs: s.st.Jobs, Settings: s.st.Settings}
 		if err := s.saveLocked(next, true); err != nil {
 			return err
 		}
@@ -366,7 +398,7 @@ func (s *Store) DeleteAccount(id string) (bool, error) {
 		accounts := make([]Account, 0, len(s.st.Accounts)-1)
 		accounts = append(accounts, s.st.Accounts[:i]...)
 		accounts = append(accounts, s.st.Accounts[i+1:]...)
-		next := state{Accounts: accounts, Jobs: s.st.Jobs}
+		next := state{Accounts: accounts, Jobs: s.st.Jobs, Settings: s.st.Settings}
 		if err := s.saveLocked(next, true); err != nil {
 			return true, err
 		}
@@ -385,7 +417,7 @@ func (s *Store) AddJob(j Job) error {
 	jobs = append(jobs, s.st.Jobs...)
 	jobs = append(jobs, j)
 	jobs = pruneJobs(jobs)
-	next := state{Accounts: s.st.Accounts, Jobs: jobs}
+	next := state{Accounts: s.st.Accounts, Jobs: jobs, Settings: s.st.Settings}
 	if err := s.saveLocked(next, true); err != nil {
 		return err
 	}
@@ -477,7 +509,7 @@ func (s *Store) UpdateJob(id string, fn func(*Job) bool) error {
 		jobs := make([]Job, len(s.st.Jobs))
 		copy(jobs, s.st.Jobs)
 		jobs[i] = updated
-		next := state{Accounts: s.st.Accounts, Jobs: jobs}
+		next := state{Accounts: s.st.Accounts, Jobs: jobs, Settings: s.st.Settings}
 		// A stats poll changes only the progress counters. Refreshing .bak on
 		// that path would add a second fsync under the store mutex every couple
 		// of seconds, so it is skipped when nothing but stats changed.
