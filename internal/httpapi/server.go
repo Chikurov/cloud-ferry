@@ -177,6 +177,7 @@ func (s *Server) routes() error {
 	s.mux.HandleFunc("GET /api/readyz", s.handleReady)
 	s.mux.HandleFunc("GET /api/widget", s.handleWidget)
 	s.mux.HandleFunc("GET /api/state", s.handleState)
+	s.mux.HandleFunc("POST /api/settings/language", s.handleSetLanguage)
 	s.mux.HandleFunc("GET /api/system", s.handleSystem)
 	s.mux.HandleFunc("GET /api/fs/dirs", s.handleFSDirs)
 	s.mux.HandleFunc("GET /api/fs/folders", s.handleFSDirs)
@@ -275,7 +276,31 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		"jobs":      jobList,
 		"downloads": s.cfg.Downloads,
 		"roots":     s.cfg.DestRoots,
+		"language":  s.cfg.Store.Language(),
 	})
+}
+
+type languageRequest struct {
+	Language string `json:"language"`
+}
+
+// handleSetLanguage persists the UI language for server-rendered surfaces such
+// as the Umbrel widget. The browser keeps its own copy for immediate reloads.
+func (s *Server) handleSetLanguage(w http.ResponseWriter, r *http.Request) {
+	var req languageRequest
+	if err := decodeJSON(r, &req); err != nil {
+		s.badRequest(w, err)
+		return
+	}
+	if req.Language != "ru" && req.Language != "en" {
+		writeError(w, http.StatusBadRequest, "Поддерживаются только русский и английский языки.")
+		return
+	}
+	if err := s.cfg.Store.SetLanguage(req.Language); err != nil {
+		s.fail(w, http.StatusInternalServerError, "Не удалось сохранить язык. Попробуйте ещё раз.", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"language": req.Language})
 }
 
 // publicJob replaces a technical failure text with the short user phrase.
@@ -932,13 +957,16 @@ func (s *Server) handleCheckJob(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleWidget(w http.ResponseWriter, r *http.Request) {
+	lang := s.cfg.Store.Language()
 	_, jobList := s.cfg.Store.Snapshot()
+	strings := widgetStringsFor(lang)
 	widget := map[string]any{
 		"type":          "text-with-progress",
 		"refresh":       "5s",
 		"link":          "",
 		"title":         "Cloud Ferry",
-		"text":          "Нет активных скачиваний",
+		"state":         "idle",
+		"text":          strings.idle,
 		"progressLabel": "",
 		"progress":      0,
 	}
@@ -955,20 +983,56 @@ func (s *Server) handleWidget(w http.ResponseWriter, r *http.Request) {
 		}
 		switch job.Status {
 		case store.StatusStopping:
-			widget["text"] = "Останавливаем…"
-			widget["progressLabel"] = "Остановка"
+			widget["state"] = "stopping"
+			widget["text"] = strings.stopping
+			widget["progressLabel"] = strings.stoppingLabel
 		case store.StatusVerifying:
-			widget["text"] = "Проверяем файлы…"
-			widget["progressLabel"] = "Проверка"
+			widget["state"] = "verifying"
+			widget["text"] = strings.verifying
+			widget["progressLabel"] = strings.verifyingLabel
 		default:
-			widget["text"] = fmt.Sprintf("%s из %s · %s/с",
-				humanBytes(job.Stats.Bytes), humanBytes(job.Stats.TotalBytes), humanBytes(int64(job.Stats.Speed)))
-			widget["progressLabel"] = "Скачивание"
+			widget["state"] = "running"
+			widget["text"] = fmt.Sprintf(strings.running, humanBytesFor(lang, job.Stats.Bytes),
+				humanBytesFor(lang, job.Stats.TotalBytes), humanBytesFor(lang, int64(job.Stats.Speed)))
+			widget["progressLabel"] = strings.runningLabel
 		}
 		widget["progress"] = progress
 		break
 	}
 	writeJSON(w, http.StatusOK, widget)
+}
+
+type widgetStrings struct {
+	idle           string
+	running        string
+	runningLabel   string
+	stopping       string
+	stoppingLabel  string
+	verifying      string
+	verifyingLabel string
+}
+
+func widgetStringsFor(lang string) widgetStrings {
+	if lang == "en" {
+		return widgetStrings{
+			idle:           "No active downloads",
+			running:        "%s of %s · %s/s",
+			runningLabel:   "Downloading",
+			stopping:       "Stopping…",
+			stoppingLabel:  "Stopping",
+			verifying:      "Verifying files…",
+			verifyingLabel: "Verifying",
+		}
+	}
+	return widgetStrings{
+		idle:           "Нет активных скачиваний",
+		running:        "%s из %s · %s/с",
+		runningLabel:   "Скачивание",
+		stopping:       "Останавливаем…",
+		stoppingLabel:  "Остановка",
+		verifying:      "Проверяем файлы…",
+		verifyingLabel: "Проверка",
+	}
 }
 
 // --- validation -------------------------------------------------------------
@@ -1199,17 +1263,34 @@ func contextWithTimeout(r *http.Request, d time.Duration) (context.Context, cont
 }
 
 func humanBytes(n int64) string {
+	return humanBytesFor("ru", n)
+}
+
+// humanBytesFor formats the widget's byte counts in the selected language.
+// The rest of the app formats sizes in the browser, so this is the only
+// server-side formatter and it must keep the units in sync with the widget.
+func humanBytesFor(lang string, n int64) string {
 	const unit = 1024
 	if n < unit {
+		if lang == "en" {
+			return fmt.Sprintf("%d B", n)
+		}
 		return fmt.Sprintf("%d Б", n)
 	}
-	// A string of Cyrillic letters cannot be indexed by rune: units[exp] on a
-	// plain string reads one byte and prints garbage like "Ð". Keep a slice.
 	units := []string{"К", "М", "Г", "Т", "П", "Э"}
+	suffix := "Б"
+	if lang == "en" {
+		units = []string{"K", "M", "G", "T", "P", "E"}
+		suffix = "B"
+	}
 	div, exp := int64(unit), 0
 	for v := n / unit; v >= unit && exp < len(units)-1; v /= unit {
 		div *= unit
 		exp++
 	}
-	return strings.Replace(fmt.Sprintf("%.1f %sБ", float64(n)/float64(div), units[exp]), ".", ",", 1)
+	value := fmt.Sprintf("%.1f", float64(n)/float64(div))
+	if lang != "en" {
+		value = strings.Replace(value, ".", ",", 1)
+	}
+	return value + " " + units[exp] + suffix
 }

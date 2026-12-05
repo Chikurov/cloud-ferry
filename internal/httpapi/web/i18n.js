@@ -48,6 +48,34 @@
 
   let lang = readLang();
 
+  /* A fresh browser has no localStorage entry. Use the language saved on the
+     server (set by another browser or by the widget setup) as the fallback. */
+  function syncLanguageFromServer() {
+    let saved = null;
+    try {
+      if (new URLSearchParams(location.search).get('lang')) return;
+      saved = localStorage.getItem(STORAGE_KEY);
+    } catch (e) { return; }
+    if (typeof fetch !== 'function') return;
+    fetch('/api/state', {headers: {'Accept': 'application/json'}})
+      .then((response) => response.ok ? response.json() : null)
+      .then((state) => {
+        if (!state || !SUPPORTED.includes(state.language)) return;
+        if (saved) {
+          /* This browser already has a choice; make the widget follow it. */
+          if (saved !== state.language) rememberLanguage(saved);
+          return;
+        }
+        if (state.language === lang) return;
+        lang = state.language;
+        setDocumentLang(lang);
+        syncLangControls();
+        try { localStorage.setItem(STORAGE_KEY, lang); } catch (e) { /* без сохранения */ }
+        if (lang === 'en') start();
+      })
+      .catch(() => {});
+  }
+
   function setDocumentLang(value) {
     document.documentElement.setAttribute('lang', value);
     document.documentElement.setAttribute('data-lang', value);
@@ -70,8 +98,23 @@
     } catch (e) { /* history недоступна — ничего не ломаем */ }
   }
 
+  /* Keep the server-side widget in sync with the browser choice. The reload
+     happens immediately; keepalive lets this small POST finish during unload. */
+  function rememberLanguage(value) {
+    try {
+      const request = fetch('/api/settings/language', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({language: value}),
+        keepalive: true
+      });
+      if (request && typeof request.catch === 'function') request.catch(() => {});
+    } catch (e) { /* статический preview или недоступный сервер */ }
+  }
+
   function setLang(value) {
     const next = SUPPORTED.includes(value) ? value : DEFAULT_LANG;
+    rememberLanguage(next);
     if (next === lang) {
       try { localStorage.setItem(STORAGE_KEY, next); } catch (e) { /* без сохранения */ }
       clearForcedLang();
@@ -968,6 +1011,7 @@
 
   setDocumentLang(lang);
   syncLangControls();
+  syncLanguageFromServer();
   global.CloudFerryI18n = {
     get lang() { return lang; },
     setLang,

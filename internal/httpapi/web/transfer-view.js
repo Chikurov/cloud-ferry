@@ -51,8 +51,10 @@ function renderJobList(jobs) {
       : 'Приостановить';
     const buttonLabel = label + ' · ' + title;
     if (button.getAttribute('aria-label') !== buttonLabel) button.setAttribute('aria-label', buttonLabel);
-    if (row.dataset.status !== job.status) {
-      row.dataset.status = job.status;
+    // A manual check can change the action while the status stays partial.
+    const renderKey = `${job.status}:${partialDiffers ? 'differ' : 'same'}`;
+    if (row.dataset.status !== renderKey) {
+      row.dataset.status = renderKey;
       /* Пока идёт проверка или подтверждение остановки, повторных действий
          нет: Resume для этих статусов сервер всё равно отклонит. */
       button.hidden = job.status === 'verifying' || job.status === 'stopping' || (failed && job.launchUncertain);
