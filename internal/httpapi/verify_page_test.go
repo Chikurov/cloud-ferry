@@ -7,17 +7,15 @@ import (
 	"testing"
 )
 
-// The verification page is embedded next to the app UI and must be reachable
-// without rebuilding the frontend bundle.
-func TestVerifyPageIsServed(t *testing.T) {
+// The remaining static assets are embedded next to the app UI and must be
+// reachable without rebuilding the frontend bundle.
+func TestStaticAssetsAreServed(t *testing.T) {
 	server, _, _ := newTestServer(t)
 
 	for _, test := range []struct {
 		path string
 		want string
 	}{
-		{"/verify.html", "Проверка Cloud Ferry"},
-		{"/verify.js", "run-safe"},
 		{"/qr.js", "CloudFerryQR"},
 		{"/app.js", "startYandexDevice"},
 	} {
