@@ -14,7 +14,7 @@ services:
     # `make digest` or the publish CI job; pin it with `make pin-digest`.
     # A zero digest means "never published" and is not installable:
     # `make check-version` and the release-tag CI job fail on it.
-    image: ghcr.io/chikurov/cloud-ferry:0.7.1@sha256:ef1415e2390fc5f4b0c00496886ce59a19848577b030a928203327ccccbe8fe0
+    image: ghcr.io/chikurov/cloud-ferry:0.8.0@sha256:5e164d56ea66a172016b69e899b5f9367a48dd7eeef11a29c92229cccfc7310e
     restart: on-failure
     init: true
     user: "1000:1000"
