@@ -1116,8 +1116,6 @@
 :root {
   /* сетка: контейнер 720 = 400 (Сейчас + форма) + 16 (gap) + 300 (Хранилище) */
   --container: 720px;
-  --col-main: 400px;
-  --col-side: 300px;
   --gutter: 24px;
   --gap: 16px;
   --pad: 20px;
@@ -1379,35 +1377,6 @@ ul, dl, dd { margin: 0; padding: 0; }
   box-shadow: 0 0 0 3px var(--amber-tint);
 }
 
-/* Аккаунт в шапке: чип + меню. */
-.account { position: relative; }
-.account-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  max-width: 240px;
-  height: 40px;
-  padding: 0 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--r-pill);
-  background: var(--surface-raised);
-  color: var(--ink);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  line-height: 18px;
-  cursor: pointer;
-  transition: background-color var(--duration), border-color var(--duration);
-}
-.account-chip:hover { background: var(--surface-raised); border-color: var(--border-hover); }
-.account-chip > .icon { color: var(--accent); }
-.account-chip-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.account-chip-chev { color: var(--muted); transition: transform var(--duration) var(--ease); }
-.account-chip[aria-expanded="true"] .account-chip-chev { transform: rotate(180deg); }
 .menu {
   position: absolute;
   top: calc(100% + 8px);
@@ -1439,33 +1408,6 @@ ul, dl, dd { margin: 0; padding: 0; }
   text-align: left;
   cursor: pointer;
 }
-/* Пункт с подсказкой: название и одна поясняющая строка. */
-.menu-item--stack {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-content: center;
-  gap: 2px;
-  height: auto;
-  min-height: 52px;
-  padding-top: 8px;
-  padding-bottom: 8px;
-}
-.menu-item-note {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--muted);
-  font-size: var(--text-xs);
-  font-weight: 400;
-  line-height: 16px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.menu-item-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .menu-item:hover { background: var(--surface-sunken); }
 .menu-item[aria-busy="true"] { color: var(--muted); cursor: progress; }
 .menu-item[aria-busy="true"]::after {
@@ -1481,30 +1423,10 @@ ul, dl, dd { margin: 0; padding: 0; }
 }
 .menu-item--danger { color: var(--err); }
 .menu-item--danger:hover { background: var(--err-tint); }
-.menu-sep { height: 1px; margin: 4px 8px; background: var(--line); }
 
 /* ── 6. Dashboard and empty state ───────────────────────────────────────── */
 
-/* Два столбца по центру: слева «Сейчас» и «Скачать» (400),
-   справа «Хранилище» (300). До 760 px — одна колонка в порядке чтения. */
-.dashboard {
-  display: grid;
-  flex: 1;
-  grid-template-columns: minmax(0, var(--col-main)) minmax(0, var(--col-side));
-  grid-template-areas:
-    "now storage"
-    "start storage";
-  gap: var(--gap);
-  align-content: start;
-  justify-content: center;
-  margin-top: var(--gap);
-}
-.dashboard > .cell--now { grid-area: now; }
-.dashboard > .cell--start { grid-area: start; }
-.dashboard > .cell--storage { grid-area: storage; align-self: start; }
 .dashboard--empty {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-areas: none;
   align-content: center;
   justify-items: center;
 }
@@ -1774,33 +1696,6 @@ ul, dl, dd { margin: 0; padding: 0; }
   overflow-wrap: anywhere;
 }
 
-/* ── 10. Cell «Скачать»: вход в путь из трёх шагов ─────────────────────── */
-
-.cell--start { align-self: start; }
-.start-body { gap: 16px; }
-.start-note {
-  max-width: 34ch;
-  color: var(--ink-soft);
-  font-size: var(--text-sm);
-  line-height: 20px;
-}
-.start-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  min-width: 0;
-}
-.btn--start { min-width: 128px; }
-.start-hint {
-  min-width: 0;
-  color: var(--muted);
-  font-size: var(--text-xs);
-  line-height: 18px;
-}
-
-.btn--start { height: var(--control-h); }
-
 .now-source {
   margin-top: 8px;
   color: var(--muted);
@@ -1827,81 +1722,6 @@ ul, dl, dd { margin: 0; padding: 0; }
 .now-dest {
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* ── 11. Cell «Хранилище»: категория + две маленькие плитки ────────────── */
-
-.cell--storage { min-height: 0; }
-/* Контейнер категории: если плиток станет больше, прокручивается сам,
-   а не растягивает экран. */
-.storage-list {
-  display: grid;
-  flex: none;
-  gap: 8px;
-  align-content: start;
-  max-height: 180px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding-right: 2px;
-  scrollbar-width: thin;
-}
-.storage-tile {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-  padding: 12px;
-  border: 1px solid var(--hairline);
-  border-radius: var(--r-control);
-  background: var(--surface-raised);
-}
-/* Одна сетка на плитку: иконка, название, значение справа — по одной
-   базовой линии; полоса занимает всю ширину. */
-.storage-tile-head {
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-}
-.storage-tile-icon { display: grid; align-self: center; place-items: center; color: var(--muted); }
-.storage-tile-label {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--ink);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  line-height: 18px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.storage-tile-value {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--muted);
-  font-size: var(--text-xs);
-  line-height: 18px;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.storage-tile-value strong {
-  color: var(--ink);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  line-height: 18px;
-  letter-spacing: -.01em;
-}
-/* Подпись под полосой: сколько свободно. Одна строка на обеих плитках. */
-.storage-tile-note {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--muted);
-  font-size: var(--text-xs);
-  line-height: 18px;
-  font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1950,8 +1770,6 @@ ul, dl, dd { margin: 0; padding: 0; }
   width: 100%;
   max-width: 520px;
   padding: 24px;
-  border: 1px solid var(--hairline);
-  border-radius: var(--r-cell);
   background: var(--surface-raised);
   box-shadow: var(--shadow-raised);
 }
@@ -1967,36 +1785,6 @@ ul, dl, dd { margin: 0; padding: 0; }
 }
 .setup-fields { display: grid; gap: 12px; }
 .setup-form { display: grid; gap: 12px; }
-/* Переключатель способа входа: два равноправных сегмента, видны сразу. */
-.method-switch {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-.method-option {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 44px;
-  padding: 8px 12px;
-  border: 1px solid var(--border-control);
-  border-radius: var(--r-control);
-  background: var(--surface-raised);
-  color: var(--ink-soft);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  line-height: 18px;
-  text-align: center;
-  cursor: pointer;
-  transition: color var(--duration), background-color var(--duration), border-color var(--duration);
-}
-.method-option:hover { color: var(--ink); border-color: var(--accent); }
-.method-option[aria-checked="true"] {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent);
-  box-shadow: none;
-}
 /* Яндекс-вход — основной способ: занимает всю строку над двумя запасными. */
 /* Вход через Яндекс: панель с кодом подтверждения. */
 .yandex-intro { display: grid; gap: 12px; justify-items: start; }
@@ -2194,15 +1982,15 @@ ul, dl, dd { margin: 0; padding: 0; }
 
 /* ── 13. Controls ───────────────────────────────────────────────────────── */
 
-.control { display: grid; gap: 8px; min-width: 0; }
+.control { display: grid; gap: 6px; min-width: 0; }
 .control-label {
   padding-left: 2px;
-  color: var(--muted);
+  color: var(--ink-soft);
   font-size: var(--text-xs);
   font-weight: 600;
-  line-height: 16px;
-  letter-spacing: .04em;
-  text-transform: uppercase;
+  line-height: 18px;
+  letter-spacing: 0;
+  text-transform: none;
 }
 /* Поля: 14/20 на десктопе, 16/20 на мобильном (без зума iOS); высота
    совпадает с кнопками, placeholder одинаковый во всех контролах.
@@ -2234,6 +2022,15 @@ input:focus, select:focus, textarea:focus {
   background-color: var(--surface-raised);
 }
 .control-error { margin: 0; color: var(--amber); font-size: var(--text-xs); line-height: 18px; }
+.alert {
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  font-size: var(--text-xs);
+  line-height: 18px;
+}
+.alert--error { border-color: var(--amber-border); background: var(--amber-tint); color: var(--amber); }
+.alert--inline { padding: 0; border: 0; background: transparent; }
 .control.has-error input,
 .control.has-error select,
 .control.has-error textarea {
@@ -2243,16 +2040,6 @@ input:focus, select:focus, textarea:focus {
 .control.has-error input:focus,
 .control.has-error select:focus,
 .control.has-error textarea:focus { box-shadow: 0 0 0 3px var(--amber-tint); }
-.form-error {
-  margin: 0;
-  padding: 8px 12px;
-  border: 1px solid var(--amber-border);
-  border-radius: var(--r-sm);
-  background: var(--amber-tint);
-  color: var(--amber);
-  font-size: var(--text-xs);
-  line-height: 18px;
-}
 
 /* ── 14. Buttons ────────────────────────────────────────────────────────── */
 
@@ -3053,9 +2840,7 @@ input:focus, select:focus, textarea:focus {
 /* ── 17. Focus and busy states ──────────────────────────────────────────── */
 
 .btn:focus-visible,
-.account-chip:focus-visible,
 .menu-item:focus-visible,
-.method-option:focus-visible,
 .token-help-toggle:focus-visible,
 .field-action:focus-visible,
 .brand:focus-visible,
@@ -3104,30 +2889,14 @@ body:has(dialog[open]) { overflow: hidden; }
   .btn--icon,
   .btn--link,
   .toast-close,
-  .menu-item,
-  .account-chip,
-  .method-option { min-height: 44px; }
+  .menu-item { min-height: 44px; }
   .btn--sm { height: 44px; }
   .btn--icon { width: 44px; min-width: 44px; height: 44px; }
   .btn--link { padding: 0 4px; }
   .toast-close { width: 44px; height: 44px; }
   .menu-item { height: 44px; }
-  .menu-item--stack { height: auto; }
-  .account-chip { height: 44px; }
   .folder-expand { min-width: 44px; min-height: 44px; }
   .folder-files-toggle { min-width: 44px; min-height: 44px; }
-}
-
-@media (max-width: 760px) {
-  /* Одна колонка в порядке чтения: Сейчас → Скачать → Хранилище. */
-  .dashboard {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas:
-      "now"
-      "start"
-      "storage";
-  }
-  .dashboard > .cell--storage { align-self: stretch; }
 }
 
 @media (max-width: 700px) {
@@ -3140,8 +2909,6 @@ body:has(dialog[open]) { overflow: hidden; }
 @media (max-width: 480px) {
   :root { --gutter: 16px; --gap: 12px; }
   .shell-head { height: 56px; padding: 0 12px; }
-  .account-chip { max-width: 178px; padding: 0 10px; font-size: var(--text-xs); }
-  .account-chip-chev { width: 14px; height: 14px; }
   .plus-tile { width: 100%; min-height: 176px; padding: 20px; }
   .plus-icon { width: 56px; height: 56px; }
   .plus-icon .icon { width: 24px; height: 24px; }
@@ -3205,21 +2972,6 @@ body:has(dialog[open]) { overflow: hidden; }
    серверное место живёт в шаге назначения и в самой панели. Загрузка —
    скелет оболочки, офлайн — полоса, устаревшее число — приглушённое. */
 
-.dashboard {
-  grid-template-areas:
-    "now account"
-    "start account";
-}
-/* Пустое состояние остаётся одной центрированной плиткой: общий .dashboard
-   ниже по файлу не должен вернуть ему две колонки. */
-.dashboard--empty {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-areas: none;
-  align-content: center;
-  justify-items: center;
-}
-.dashboard > .cell--account { grid-area: account; align-self: start; }
-.cell--account { min-height: 0; }
 .dashboard--boot { pointer-events: none; }
 
 .btn--block { width: 100%; }
@@ -3256,12 +3008,6 @@ body:has(dialog[open]) { overflow: hidden; }
 .account-fact:last-child { padding-bottom: 0; border-bottom: 0; }
 .account-fact dt {
   flex: none;
-  color: var(--muted);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  line-height: 18px;
-  letter-spacing: .03em;
-  text-transform: uppercase;
 }
 .account-fact dd {
   min-width: 0;
@@ -3421,13 +3167,6 @@ body:has(dialog[open]) { overflow: hidden; }
 }
 
 @media (max-width: 760px) {
-  .dashboard {
-    grid-template-areas:
-      "now"
-      "start"
-      "account";
-  }
-  .dashboard > .cell--account { align-self: stretch; }
   .setup .offline-bar { width: 100%; }
 }
 
@@ -3481,7 +3220,6 @@ body:has(dialog[open]) { overflow: hidden; }
   flex: none;
   padding: 20px 20px 12px;
 }
-.flow-head .modal-title { padding-right: 44px; }
 .flow-head .modal-kicker {
   margin: 0 0 4px;
   color: var(--accent);
@@ -3609,18 +3347,6 @@ body:has(dialog[open]) { overflow: hidden; }
 .folder-new .icon { width: 16px; height: 16px; }
 .folder-create { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; margin-top: 8px; }
 .folder-create-field { flex: 1 1 160px; min-width: 0; }
-.folder-create-field input {
-  width: 100%;
-  height: 44px;
-  padding: 0 12px;
-  border: 1px solid var(--border-control);
-  border-radius: var(--r-control);
-  background: var(--surface-raised);
-  color: var(--ink);
-  font: var(--text-md)/20px var(--font);
-  outline: none;
-}
-.folder-create-field input:focus { border-color: var(--focus); box-shadow: 0 0 0 3px var(--focus-ring); }
 .folder-create-field input[aria-invalid="true"] { border-color: var(--amber); }
 .folder-create-actions { display: flex; gap: 8px; }
 .folder-create .btn { height: 44px; }
@@ -4199,7 +3925,7 @@ body:has(dialog[open]) { overflow: hidden; }
    представление, остальное — тихие действия. */
 
 .flow-head { padding: 18px 20px 12px; border-bottom: 1px solid var(--hairline); }
-.flow-head .modal-title { font-size: var(--text-2xl); letter-spacing: -.02em; }
+.flow-head .modal-title { padding-right: 44px; }
 .flow-content { padding-top: 12px; }
 
 .flow-step-head {
@@ -4521,17 +4247,13 @@ body:has(dialog[open]) { overflow: hidden; }
 .brand { gap:10px; padding:0; }
 .brand-name { font-size:21px; letter-spacing:-.045em; }
 .logo { width:36px; height:36px; background:var(--accent); color:var(--on-accent); border-radius:12px; }
-.account-chip { width:40px; justify-content:center; padding:0; background:var(--surface); }
 /* Переключатель темы: иконка показывает текущую тему, aria-pressed —
    состояние для скринридера. */
 #home-view { display:flex; flex-direction:column; align-items:stretch; justify-content:flex-start; gap:12px; margin-top:18px; }
 .drive-row,.cell--now { background:var(--surface); border:1px solid var(--hairline); border-radius:18px; box-shadow:0 2px 5px #10062006; }
 .drive-row { display:flex; align-items:center; gap:12px; padding:17px; }
-.drive-symbol { display:grid; place-items:center; width:44px; height:44px; border-radius:14px; color:var(--accent); background:var(--accent-soft); flex:none; }
-.drive-symbol svg { width:25px; height:25px; }
-.drive-name { flex:1; min-width:0; }
-.drive-name h2,.task-head h2 { font-size:16px; font-weight:600; line-height:1.35; letter-spacing:-.02em; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-.drive-name small,.task-stats { color:var(--muted); font-size:13px; }
+.task-head h2 { font-size:16px; font-weight:600; line-height:1.35; letter-spacing:-.02em; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.task-stats { color:var(--muted); font-size:13px; }
 .btn--primary { --spin: var(--on-accent); color:var(--on-accent); background:var(--accent); }
 .cell--now { width:100%; min-height:0; padding:16px 19px; }
 .task-head,.task-stats { display:flex; align-items:center; gap:10px; }
@@ -4550,7 +4272,6 @@ body:has(dialog[open]) { overflow: hidden; }
 .toasts--flow { top:auto; bottom:calc(84px + env(safe-area-inset-bottom)); right:12px; left:auto; transform:none; }
 @media(max-width:480px) {
   .drive-row { padding:10px; gap:7px; }
-  .drive-symbol { width:34px; height:34px; }
   .drive-row .btn { padding:0 10px; }
   .drive-row .btn svg { display:none; }
 }
@@ -4629,8 +4350,7 @@ body:has(dialog[open]) { overflow: hidden; }
 .setup-hint:empty, .job-error:empty { display:none; }
 .setup-actions { border-top:1px solid var(--hairline); padding-top:14px; }
 .yandex-hint .btn { color:var(--on-accent); text-decoration:none; }
-.drive-name small { display:block; margin-top:2px; }
-#job-list { gap:0; border:1px solid var(--hairline); background:var(--surface); border-radius:16px; }
+#job-list { gap:0; background:var(--surface); }
 #job-list:empty { display:none; }
 #job-list .job-row { padding:10px 16px 14px; border:0; border-radius:0; background:transparent; box-shadow:none; }
 #job-list .job-row + .job-row { border-top:1px solid var(--hairline); }
@@ -4750,50 +4470,16 @@ body:has(dialog[open]) { overflow: hidden; }
 .account-menu[open] summary, .account-menu summary:hover { background: var(--surface-sunken); }
 .account-pop {
   position: absolute;
-  z-index: 40;
   top: calc(100% + 8px);
   right: 0;
-  display: grid;
   gap: 0;
+  width: max-content;
   min-width: 140px;
+  max-width: 220px;
   padding: 3px;
-  border: 1px solid var(--hairline);
-  border-radius: 10px;
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-raised);
 }
-.account-pop button {
-  min-height: 32px;
-  padding: 5px 10px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--ink);
-  text-align: left;
-  cursor: pointer;
-  font: inherit;
-  font-size: 12px;
-  line-height: 18px;
-}
-.account-pop button + button { margin-top: 1px; }
-.account-pop button:hover { background: var(--surface-sunken); }
-.account-pop button[data-account-action="exit"] { color: var(--err); }
-.settings-button {
-  flex: none;
-  width: 42px;
-  height: 42px;
-  padding: 0;
-  border: 1px solid var(--hairline);
-  border-radius: 50%;
-  background: transparent;
-  color: var(--muted);
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-}
-.settings-button:hover { background: var(--surface-sunken); color: var(--ink); }
-.settings-button:focus-visible, .account-select:focus-visible, .account-menu summary:focus-visible, .downloads-add:focus-visible, .home-start:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.settings-button .icon { width: 18px; height: 18px; }
+.settings-button { flex: none; }
+.account-select:focus-visible, .account-menu summary:focus-visible, .downloads-add:focus-visible, .home-start:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 /* ── Dashboard: downloads list and empty action ─────────────────────────── */
 .downloads { width: min(560px, 100%); margin: 34px auto 0; }
@@ -4804,33 +4490,12 @@ body:has(dialog[open]) { overflow: hidden; }
   gap: 12px;
   margin-bottom: 10px;
 }
-.downloads-title { margin: 0; font-size: 22px; line-height: 1.2; letter-spacing: -.04em; }
-.downloads-add {
-  width: 38px;
-  height: 38px;
-  padding: 0;
-  border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--hairline));
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
-  color: var(--accent);
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-}
-.downloads-add .icon { width: 17px; height: 17px; }
-.downloads-add:hover { background: color-mix(in srgb, var(--accent) 17%, var(--surface)); }
+.downloads-add { flex: none; }
 .home-empty {
-  display: flex;
-  justify-content: center;
-  align-items: center;
   min-height: 330px;
   padding: 30px 0;
 }
 .home-start {
-  height: 52px;
-  padding: 0 22px 0 7px;
-  border-color: color-mix(in srgb, var(--accent) 48%, var(--hairline));
-  border-radius: 999px;
   display: inline-flex;
   align-items: center;
   gap: 10px;
@@ -4842,8 +4507,6 @@ body:has(dialog[open]) { overflow: hidden; }
   gap: 0;
   margin-top: 0;
   overflow: hidden;
-  border: 1px solid var(--hairline);
-  border-radius: 16px;
   background: var(--surface);
 }
 #job-list[hidden], #job-list:empty { display: none; }
@@ -4867,28 +4530,7 @@ body:has(dialog[open]) { overflow: hidden; }
 .setup-card { max-width: 500px; padding: 26px 28px 22px; gap: 0; }
 #setup-body { gap: 0; }
 .setup-title { font-size: 24px; line-height: 1.15; font-weight: 700; letter-spacing: -.04em; }
-.method-switch {
-  gap: 4px;
-  margin-top: 20px;
-  padding: 4px;
-  border: 1px solid var(--hairline);
-  border-radius: 14px;
-  background: var(--surface-sunken);
-}
-.method-option {
-  min-height: 40px;
-  border-color: transparent;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 600;
-}
-.method-option[aria-checked="true"] {
-  border-color: color-mix(in srgb, var(--accent) 42%, var(--hairline));
-  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
-  color: var(--ink);
-}
+.method-switch { margin-top: 20px; }
 .setup-fields { margin-top: 16px; }
 .yandex-intro { gap: 16px; margin-top: 0; }
 .setup-step { display: grid; gap: 4px; width: 100%; }
@@ -4923,16 +4565,6 @@ body:has(dialog[open]) { overflow: hidden; }
 .scope-copy:hover { background: var(--accent-soft); }
 .scope-copy .icon { width: 14px; height: 14px; }
 .setup-step .control { margin-top: 9px; gap: 6px; }
-.setup-step .control-label, #setup-body .control-label {
-  padding-left: 0;
-  color: var(--ink-soft);
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0;
-  text-transform: none;
-}
-#setup-body .control { gap: 6px; }
-#setup-body input { height: 43px; font-size: 12px; }
 .webdav-help {
   display: flex;
   flex-wrap: wrap;
@@ -4945,7 +4577,7 @@ body:has(dialog[open]) { overflow: hidden; }
 }
 .webdav-help a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
 .setup-actions { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--hairline); }
-.setup-actions .btn { min-height: 41px; font-size: 12px; }
+.setup-actions .btn { min-height: 44px; font-size: var(--text-sm); }
 .setup-actions .btn--primary { padding-inline: 18px; }
 @media (max-width: 560px) {
   .setup-card { padding: 22px 18px 18px; }
@@ -4972,7 +4604,7 @@ body:has(dialog[open]) { overflow: hidden; }
   background: var(--surface-sunken);
 }
 .segmented-option {
-  min-height: 36px;
+  min-height: 40px;
   padding: 4px 10px;
   border: 1px solid transparent;
   border-radius: 10px;
@@ -4994,25 +4626,7 @@ body:has(dialog[open]) { overflow: hidden; }
 }
 .segmented-option:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
-.account-add {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  padding: 0;
-  border: 1px dashed var(--border-control);
-  border-radius: 50%;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-}
-.account-add:hover { border-color: var(--accent); color: var(--accent); background: var(--surface-sunken); }
-.account-add:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.account-add .icon { width: 16px; height: 16px; }
-@media (max-width: 560px) {
-  .account-add { width: 32px; height: 32px; }
-}
+.account-add { flex: none; }
 
 @media (max-width: 560px) {
   /* Keep the header readable: the mark remains, the wordmark is redundant. */
@@ -5080,6 +4694,89 @@ body:has(dialog[open]) { overflow: hidden; }
   .segmented--compact .segmented-option { min-height: 40px; font-size: 12px; }
 }
 
+
+/* Shared button geometry for the standardized controls. */
+.btn--outline {
+  border-color: var(--border-control);
+  background: transparent;
+  color: var(--muted);
+}
+.btn--outline:hover { border-color: var(--border-control-hover); background: var(--surface-sunken); color: var(--ink); }
+.btn--circle, .btn--pill { border-radius: 999px; }
+.btn--lg { min-height: 48px; padding-inline: 20px; font-size: var(--text-sm); }
+#job-list .job-row .task-head { margin-bottom: 6px; }
+
+
+/* Shared type roles. */
+.title-page {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(22px, 3.5vw, 24px);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -.04em;
+}
+.title-modal {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 26px;
+  letter-spacing: -.02em;
+}
+.title-section {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 18px;
+  letter-spacing: 0;
+}
+.label-meta {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+
+/* Shared surface/menu/empty-state hooks. */
+.surface-card { border: 1px solid var(--hairline); border-radius: var(--r-cell); }
+.empty-state { display: flex; align-items: center; justify-content: center; }
+.menu-item--compact {
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  height: auto;
+}
+.menu-item--compact.menu-item--danger { color: var(--err); }
+@media (pointer: coarse) {
+  .menu-item--compact { min-height: 44px; }
+}
+
+@media (pointer: coarse) {
+  .segmented-option { min-height: 44px; }
+}
+
+
+.shell-actions .btn--outline { border-color: var(--hairline); }
+@media (pointer: coarse) {
+  .segmented--compact .segmented-option { min-height: 44px; }
+  .account-pill { height: 44px; }
+  .account-menu summary { width: 44px; height: 44px; }
+}
+@media (max-width: 560px) {
+  .account-name { max-width: 48px; }
+}
+
+@media (max-width: 420px) {
+  .account-name { display: none; }
+}
+
 </style>
 </head>
 <body>
@@ -5132,9 +4829,9 @@ body:has(dialog[open]) { overflow: hidden; }
       <span>Cloud Ferry</span>
     </div>
 
-    <div class="setup-card">
+    <div class="setup-card surface-card">
       <div id="setup-body"></div>
-      <p class="setup-hint" id="setup-error" role="alert"></p>
+      <p class="setup-hint alert alert--inline alert--error" id="setup-error" role="alert"></p>
       <div class="setup-actions" id="setup-actions">
         <button class="btn btn--secondary" id="setup-back" type="button">Отмена</button>
         <p class="setup-status" id="setup-status" role="status" aria-live="polite"></p>
@@ -5153,11 +4850,11 @@ body:has(dialog[open]) { overflow: hidden; }
       </a>
       <div class="shell-actions">
         <span id="offline-dot" class="offline-dot" title="Нет связи с сервером" hidden><span class="sr-only">Нет связи с сервером</span></span>
-        <button class="account-add" id="add-account" type="button" aria-label="Подключить ещё аккаунт" title="Подключить ещё аккаунт" hidden>
+        <button class="account-add btn btn--outline btn--icon btn--circle" id="add-account" type="button" aria-label="Подключить ещё аккаунт" title="Подключить ещё аккаунт" hidden>
           <svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M12 6v12M6 12h12"/></svg>
         </button>
         <div id="account-switcher" class="account-switcher" role="group" aria-label="Подключённые аккаунты" hidden></div>
-        <button class="settings-button" id="settings-button" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="account-dialog" aria-label="Настройки" title="Настройки" hidden>
+        <button class="settings-button btn btn--outline btn--icon btn--circle" id="settings-button" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="account-dialog" aria-label="Настройки" title="Настройки" hidden>
           <svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.86 2.86-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V21h-4v-.08A1.7 1.7 0 0 0 9 19.36a1.7 1.7 0 0 0-1.88.34l-.06.06-2.86-2.86.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3v-4h.08A1.7 1.7 0 0 0 4.64 9a1.7 1.7 0 0 0-.34-1.88l-.06-.06L7.1 4.2l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1.03-1.56V3h4v.08A1.7 1.7 0 0 0 15 4.64a1.7 1.7 0 0 0 1.88-.34l.06-.06 2.86 2.86-.06.06A1.7 1.7 0 0 0 19.4 9a1.7 1.7 0 0 0 1.56 1.03H21v4h-.08A1.7 1.7 0 0 0 19.4 15Z"/></svg>
         </button>
       </div>
@@ -5176,7 +4873,7 @@ body:has(dialog[open]) { overflow: hidden; }
        строки flex-каркаса, прокручивается только тело (flow v3). -->
   <dialog id="folder-dialog" class="modal modal--flow" aria-labelledby="flow-title">
     <div class="flow-head" id="flow-head">
-      <h2 class="modal-title" id="flow-title" tabindex="-1">Новое скачивание</h2>
+      <h2 class="modal-title title-modal" id="flow-title" tabindex="-1">Новое скачивание</h2>
       <button class="btn btn--ghost btn--icon flow-close" type="button" data-dialog-close aria-label="Закрыть">
         <svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m6.5 6.5 11 11m0-11-11 11"/></svg>
       </button>
@@ -5199,7 +4896,7 @@ body:has(dialog[open]) { overflow: hidden; }
           </button>
         </div>
         <form class="folder-create" id="folder-create-panel" novalidate hidden>
-          <div class="folder-create-field">
+          <div class="control folder-create-field">
             <input id="folder-new-name" name="folderName" type="text" placeholder="Название папки" aria-label="Название папки" autocomplete="off" spellcheck="false" autocapitalize="none" maxlength="255">
           </div>
           <div class="folder-create-actions">
@@ -5232,7 +4929,7 @@ body:has(dialog[open]) { overflow: hidden; }
 
       <section class="flow-step" id="flow-step-3" data-flow-step="3" aria-labelledby="flow-title" hidden>
         <div class="review-body" id="review-body"></div>
-        <p class="form-error flow-inline-error" id="review-error" role="alert" tabindex="-1" hidden></p>
+        <p class="alert alert--error flow-inline-error" id="review-error" role="alert" tabindex="-1" hidden></p>
       </section>
     </div>
 
@@ -5253,10 +4950,10 @@ body:has(dialog[open]) { overflow: hidden; }
 
   <dialog id="exit-dialog" class="modal modal--confirm" aria-labelledby="exit-title" aria-describedby="exit-text">
     <div class="modal-head">
-      <h2 class="modal-title" id="exit-title" tabindex="-1">Выйти из аккаунта?</h2>
+      <h2 class="modal-title title-modal" id="exit-title" tabindex="-1">Выйти из аккаунта?</h2>
     </div>
     <p class="modal-text" id="exit-text">Активное скачивание остановится.</p>
-    <p class="form-error modal-error" id="exit-error" role="alert" hidden></p>
+    <p class="alert alert--error modal-error" id="exit-error" role="alert" hidden></p>
     <div class="modal-actions modal-actions--end">
       <button class="btn btn--secondary" type="button" data-dialog-close>Остаться</button>
       <button class="btn btn--danger" type="button" id="exit-confirm">Выйти</button>
@@ -5270,7 +4967,7 @@ body:has(dialog[open]) { overflow: hidden; }
   <dialog id="account-dialog" class="modal modal--account" role="dialog" aria-modal="true" aria-labelledby="account-title">
     <div class="modal-head">
       <div class="modal-heading">
-        <h2 class="modal-title" id="account-title" tabindex="-1">Настройки</h2>
+        <h2 class="modal-title title-modal" id="account-title" tabindex="-1">Настройки</h2>
       </div>
       <button class="btn btn--ghost btn--icon" type="button" data-dialog-close aria-label="Закрыть">
         <svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m6.5 6.5 11 11m0-11-11 11"/></svg>
@@ -5280,11 +4977,11 @@ body:has(dialog[open]) { overflow: hidden; }
     <div class="account-body">
       <dl class="account-facts">
         <div class="account-fact">
-          <dt>Логин</dt>
+          <dt class="label-meta">Логин</dt>
           <dd id="account-login">—</dd>
         </div>
         <div class="account-fact">
-          <dt>Доступ</dt>
+          <dt class="label-meta">Доступ</dt>
           <dd class="account-access">
             <span id="account-status"></span>
             <button class="btn btn--link" type="button" id="account-probe" hidden>Проверить</button>
@@ -5295,7 +4992,7 @@ body:has(dialog[open]) { overflow: hidden; }
 
       <section class="account-meter" aria-labelledby="account-disk-title">
         <div class="account-meter-head">
-          <h3 class="account-meter-title" id="account-disk-title">Занято на Яндекс Диске</h3>
+          <h3 class="account-meter-title title-section" id="account-disk-title">Занято на Яндекс Диске</h3>
           <span class="account-meter-value" id="account-disk-value">—</span>
         </div>
         <span class="meter-bar" aria-hidden="true"><i id="account-disk-bar"></i></span>
@@ -5304,7 +5001,7 @@ body:has(dialog[open]) { overflow: hidden; }
 
       <section class="account-server" aria-labelledby="account-server-title">
         <div class="account-server-head">
-          <h3 class="account-server-title" id="account-server-title">Свободно на Umbrel</h3>
+          <h3 class="account-server-title title-section" id="account-server-title">Свободно на Umbrel</h3>
           <span class="account-server-value" id="account-server-value">—</span>
         </div>
         <div class="account-server-foot">
@@ -5317,7 +5014,7 @@ body:has(dialog[open]) { overflow: hidden; }
 
       <div class="account-preferences">
         <section class="account-theme" aria-labelledby="account-theme-title">
-          <h3 class="account-theme-title" id="account-theme-title">Тема</h3>
+          <h3 class="account-theme-title title-section" id="account-theme-title">Тема</h3>
           <div class="segmented segmented--compact" role="group" aria-label="Тема оформления">
             <button class="segmented-option js-theme-set" type="button" data-theme-value="light" aria-pressed="false">Светлая</button>
             <button class="segmented-option js-theme-set" type="button" data-theme-value="dark" aria-pressed="false">Тёмная</button>
@@ -5325,7 +5022,7 @@ body:has(dialog[open]) { overflow: hidden; }
         </section>
 
         <section class="account-theme" aria-labelledby="account-language-title">
-          <h3 class="account-theme-title" id="account-language-title">Язык</h3>
+          <h3 class="account-theme-title title-section" id="account-language-title">Язык</h3>
           <div class="segmented segmented--compact" role="group" aria-label="Язык интерфейса">
             <button class="segmented-option" type="button" data-lang-value="ru" aria-pressed="true">Русский</button>
             <button class="segmented-option" type="button" data-lang-value="en" aria-pressed="false">English</button>
@@ -5725,7 +5422,7 @@ function methodFields() {
 
 function setupStepBody() {
   return `
-      <h1 class="setup-title" id="setup-title" tabindex="-1">Вход</h1>
+      <h1 class="setup-title title-page" id="setup-title" tabindex="-1">Вход</h1>
       ${methodSwitch()}
       <div class="setup-fields" id="setup-fields">${methodFields()}</div>`;
 }
@@ -7618,8 +7315,8 @@ function renderAccountSwitcher(switcher, activeAccount) {
       const name = accountLabel(account);
       const label = accountLogin(account) || name;
       return `<div class="account-pill${active ? ' is-active' : ''}" data-account-id="${escapeHtml(account.id)}">
-        <button class="account-select" type="button" data-account-action="switch" data-id="${escapeHtml(account.id)}" aria-pressed="${active ? 'true' : 'false'}"><span class="account-avatar" aria-hidden="true" data-i18n-skip>${escapeHtml(accountInitials(account))}</span><span class="account-name" data-i18n-skip>${escapeHtml(label)}</span></button>
-        <details class="account-menu"><summary aria-label="Меню аккаунта" title="Меню аккаунта">⋮</summary><div class="account-pop"><button type="button" data-account-action="exit" data-id="${escapeHtml(account.id)}">Отключить</button></div></details>
+        <button class="account-select" type="button" data-account-action="switch" data-id="${escapeHtml(account.id)}" aria-label="${escapeHtml(label)}" data-i18n-skip aria-pressed="${active ? 'true' : 'false'}"><span class="account-avatar" aria-hidden="true" data-i18n-skip>${escapeHtml(accountInitials(account))}</span><span class="account-name" data-i18n-skip>${escapeHtml(label)}</span></button>
+        <details class="account-menu"><summary aria-label="Меню аккаунта" title="Меню аккаунта">⋮</summary><div class="account-pop menu"><button class="menu-item menu-item--danger menu-item--compact" type="button" data-account-action="exit" data-id="${escapeHtml(account.id)}">Отключить</button></div></details>
       </div>`;
     }).join('');
     switcher._signature = signature;
@@ -8347,20 +8044,20 @@ function homeMarkup() {
   return `
     <section class="downloads">
       <div class="downloads-head" id="downloads-head" hidden>
-        <h1 class="downloads-title">Загрузки</h1>
-        <button class="downloads-add" id="flow-start-add" type="button" data-action="start-flow" aria-label="Новая загрузка" title="Новая загрузка">${icon('plus')}</button>
+        <h1 class="downloads-title title-page">Загрузки</h1>
+        <button class="downloads-add btn btn--primary btn--icon btn--circle" id="flow-start-add" type="button" data-action="start-flow" aria-label="Новая загрузка" title="Новая загрузка">${icon('plus')}</button>
       </div>
-      <section class="home-empty" id="home-empty" hidden>
-        <button class="home-start btn btn--primary" id="flow-start" type="button" data-action="start-flow">${icon('plus')}Новая загрузка</button>
+      <section class="home-empty empty-state" id="home-empty" hidden>
+        <button class="home-start btn btn--primary btn--lg btn--pill" id="flow-start" type="button" data-action="start-flow">${icon('plus')}Новая загрузка</button>
       </section>
-      <div id="job-list" aria-label="Загрузки"></div>
+      <div id="job-list" class="surface-card" aria-label="Загрузки"></div>
       <section id="cell-now" class="cell cell--now" data-mode="idle" aria-labelledby="now-title"></section>
     </section>`;
 }
 
 function emptyMarkup() {
   return `
-    <section class="plus-cell">
+    <section class="plus-cell empty-state">
       <button class="plus-tile" type="button" data-action="connect" aria-label="Подключить диск">
         <span class="plus-icon" aria-hidden="true">${icon('plus')}</span>
         <span class="plus-title">Подключить диск</span>

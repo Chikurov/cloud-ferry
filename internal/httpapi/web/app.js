@@ -1726,8 +1726,8 @@ function renderAccountSwitcher(switcher, activeAccount) {
       const name = accountLabel(account);
       const label = accountLogin(account) || name;
       return `<div class="account-pill${active ? ' is-active' : ''}" data-account-id="${escapeHtml(account.id)}">
-        <button class="account-select" type="button" data-account-action="switch" data-id="${escapeHtml(account.id)}" aria-pressed="${active ? 'true' : 'false'}"><span class="account-avatar" aria-hidden="true" data-i18n-skip>${escapeHtml(accountInitials(account))}</span><span class="account-name" data-i18n-skip>${escapeHtml(label)}</span></button>
-        <details class="account-menu"><summary aria-label="Меню аккаунта" title="Меню аккаунта">⋮</summary><div class="account-pop"><button type="button" data-account-action="exit" data-id="${escapeHtml(account.id)}">Отключить</button></div></details>
+        <button class="account-select" type="button" data-account-action="switch" data-id="${escapeHtml(account.id)}" aria-label="${escapeHtml(label)}" data-i18n-skip aria-pressed="${active ? 'true' : 'false'}"><span class="account-avatar" aria-hidden="true" data-i18n-skip>${escapeHtml(accountInitials(account))}</span><span class="account-name" data-i18n-skip>${escapeHtml(label)}</span></button>
+        <details class="account-menu"><summary aria-label="Меню аккаунта" title="Меню аккаунта">⋮</summary><div class="account-pop menu"><button class="menu-item menu-item--danger menu-item--compact" type="button" data-account-action="exit" data-id="${escapeHtml(account.id)}">Отключить</button></div></details>
       </div>`;
     }).join('');
     switcher._signature = signature;
@@ -2455,20 +2455,20 @@ function homeMarkup() {
   return `
     <section class="downloads">
       <div class="downloads-head" id="downloads-head" hidden>
-        <h1 class="downloads-title">Загрузки</h1>
-        <button class="downloads-add" id="flow-start-add" type="button" data-action="start-flow" aria-label="Новая загрузка" title="Новая загрузка">${icon('plus')}</button>
+        <h1 class="downloads-title title-page">Загрузки</h1>
+        <button class="downloads-add btn btn--primary btn--icon btn--circle" id="flow-start-add" type="button" data-action="start-flow" aria-label="Новая загрузка" title="Новая загрузка">${icon('plus')}</button>
       </div>
-      <section class="home-empty" id="home-empty" hidden>
-        <button class="home-start btn btn--primary" id="flow-start" type="button" data-action="start-flow">${icon('plus')}Новая загрузка</button>
+      <section class="home-empty empty-state" id="home-empty" hidden>
+        <button class="home-start btn btn--primary btn--lg btn--pill" id="flow-start" type="button" data-action="start-flow">${icon('plus')}Новая загрузка</button>
       </section>
-      <div id="job-list" aria-label="Загрузки"></div>
+      <div id="job-list" class="surface-card" aria-label="Загрузки"></div>
       <section id="cell-now" class="cell cell--now" data-mode="idle" aria-labelledby="now-title"></section>
     </section>`;
 }
 
 function emptyMarkup() {
   return `
-    <section class="plus-cell">
+    <section class="plus-cell empty-state">
       <button class="plus-tile" type="button" data-action="connect" aria-label="Подключить диск">
         <span class="plus-icon" aria-hidden="true">${icon('plus')}</span>
         <span class="plus-title">Подключить диск</span>

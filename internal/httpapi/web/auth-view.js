@@ -171,7 +171,7 @@ function methodFields() {
 
 function setupStepBody() {
   return `
-      <h1 class="setup-title" id="setup-title" tabindex="-1">Вход</h1>
+      <h1 class="setup-title title-page" id="setup-title" tabindex="-1">Вход</h1>
       ${methodSwitch()}
       <div class="setup-fields" id="setup-fields">${methodFields()}</div>`;
 }
