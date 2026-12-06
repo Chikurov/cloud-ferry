@@ -1952,7 +1952,6 @@ input:focus, select:focus, textarea:focus {
 .account-chip:focus-visible,
 .menu-item:focus-visible,
 .method-option:focus-visible,
-.theme-choice-option:focus-visible,
 .token-help-toggle:focus-visible,
 .field-action:focus-visible,
 .brand:focus-visible,
@@ -2131,7 +2130,7 @@ body:has(dialog[open]) { overflow: hidden; }
 .account-body {
   display: grid;
   flex: 1;
-  gap: 10px;
+  gap: 6px;
   min-height: 0;
   padding: 0 16px 12px;
   overflow-y: auto;
@@ -2197,6 +2196,7 @@ body:has(dialog[open]) { overflow: hidden; }
 .account-meter-title,
 .account-server-title {
   min-width: 0;
+  margin: 0;
   color: var(--ink);
   font-size: var(--text-sm);
   font-weight: 600;
@@ -2242,12 +2242,8 @@ body:has(dialog[open]) { overflow: hidden; }
 .account-probe-result--ok { background: var(--ok-tint); color: var(--ok); }
 .account-probe-result--error { background: var(--amber-tint); color: var(--amber); }
 .account-probe-result--busy { background: var(--accent-soft); color: var(--accent); }
-.account-theme { display:grid; gap:8px; padding:10px 12px; border:1px solid var(--hairline); border-radius:var(--r-control); background:var(--surface-raised); }
-.account-theme-title { color:var(--ink); font-size:var(--text-sm); font-weight:600; line-height:18px; }
-.theme-choice { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
-.theme-choice-option { min-height:38px; padding:4px 10px; border:1px solid var(--border-control); border-radius:var(--r-sm); background:var(--surface-raised); color:var(--ink-soft); font-size:var(--text-sm); font-weight:500; line-height:18px; cursor:pointer; }
-.theme-choice-option:hover { border-color:var(--accent); color:var(--ink); }
-.theme-choice-option[aria-pressed="true"] { border-color:var(--accent); background:var(--accent-soft); color:var(--accent); }
+.account-theme { display:grid; gap:5px; padding:8px 12px; border:1px solid var(--hairline); border-radius:var(--r-control); background:var(--surface-raised); }
+.account-theme-title { margin:0; color:var(--ink); font-size:var(--text-sm); font-weight:600; line-height:18px; }
 
 /* П4: офлайн — полоса в потоке под шапкой. Она не перекрывает ячейки и не
    переводит фокус: данные остаются последними известными. */
@@ -3579,6 +3575,7 @@ body:has(dialog[open]) { overflow: hidden; }
   overflow: visible;
 }
 .account-pill {
+  position: relative;
   display: flex;
   align-items: center;
   flex: none;
@@ -3631,7 +3628,7 @@ body:has(dialog[open]) { overflow: hidden; }
   font-weight: 650;
   line-height: 1;
 }
-.account-menu { position: relative; flex: none; }
+.account-menu { position: static; flex: none; }
 .account-menu summary {
   display: grid;
   place-items: center;
@@ -3650,28 +3647,31 @@ body:has(dialog[open]) { overflow: hidden; }
 .account-pop {
   position: absolute;
   z-index: 40;
-  top: calc(100% + 5px);
+  top: calc(100% + 8px);
   right: 0;
   display: grid;
-  gap: 2px;
-  min-width: 132px;
-  padding: 4px;
+  gap: 0;
+  min-width: 140px;
+  padding: 3px;
   border: 1px solid var(--hairline);
-  border-radius: 11px;
+  border-radius: 10px;
   background: var(--surface-raised);
   box-shadow: var(--shadow-raised);
 }
 .account-pop button {
-  padding: 9px 11px;
+  min-height: 32px;
+  padding: 5px 10px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 6px;
   background: transparent;
   color: var(--ink);
   text-align: left;
   cursor: pointer;
   font: inherit;
   font-size: 12px;
+  line-height: 18px;
 }
+.account-pop button + button { margin-top: 1px; }
 .account-pop button:hover { background: var(--surface-sunken); }
 .account-pop button[data-account-action="exit"] { color: var(--err); }
 .settings-button {
@@ -3785,7 +3785,8 @@ body:has(dialog[open]) { overflow: hidden; }
   background: color-mix(in srgb, var(--accent) 14%, var(--surface));
   color: var(--ink);
 }
-.yandex-intro { gap: 16px; margin-top: 18px; }
+.setup-fields { margin-top: 16px; }
+.yandex-intro { gap: 16px; margin-top: 0; }
 .setup-step { display: grid; gap: 4px; width: 100%; }
 .setup-step-title { color: var(--ink); font-size: 13px; font-weight: 650; line-height: 1.4; }
 .setup-step .note { margin: 0; font-size: 12px; line-height: 1.6; }
@@ -3854,4 +3855,123 @@ body:has(dialog[open]) { overflow: hidden; }
   #job-list .job-row .task-state { margin-left: auto; text-align: right; }
   #job-list .job-row .job-files-toggle { flex: none; min-height: 0; padding: 0; font-size: 11px; }
   #job-list .job-row .job-files-toggle .icon { width: 14px; height: 14px; }
+}
+
+/* One shared segmented control for auth methods, theme and language. */
+.segmented {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+  background: var(--surface-sunken);
+}
+.segmented-option {
+  min-height: 36px;
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+  cursor: pointer;
+}
+.segmented-option:hover { border-color: var(--border-control); color: var(--ink); }
+.segmented-option[aria-checked="true"],
+.segmented-option[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--hairline));
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  color: var(--ink);
+}
+.segmented-option:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+.account-add {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px dashed var(--border-control);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.account-add:hover { border-color: var(--accent); color: var(--accent); background: var(--surface-sunken); }
+.account-add:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.account-add .icon { width: 16px; height: 16px; }
+@media (max-width: 560px) {
+  .account-add { width: 32px; height: 32px; }
+}
+
+@media (max-width: 560px) {
+  /* Keep the header readable: the mark remains, the wordmark is redundant. */
+  #app-view .brand-name { display: none; }
+  #app-view .brand { gap: 0; }
+}
+
+/* Settings variant A: flat account information and compact preferences. */
+.account-body { gap: 0; }
+.account-facts {
+  gap: 8px;
+  padding-bottom: 10px;
+}
+.account-fact { padding-bottom: 0; border-bottom: 0; }
+.account-meter,
+.account-server {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 10px 0;
+}
+.account-meter { padding-top: 12px; }
+.account-server { padding-top: 8px; }
+.account-preferences {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+}
+.account-theme {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.account-theme-title { margin: 0; font-size: 14px; font-weight: 500; }
+.segmented--compact {
+  display: inline-flex;
+  justify-self: end;
+  gap: 2px;
+  padding: 2px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--surface-sunken);
+}
+.segmented--compact .segmented-option {
+  min-height: 30px;
+  padding: 2px 9px;
+  border: 0;
+  border-radius: 7px;
+  font-size: 11px;
+}
+@media (max-width: 640px) {
+  .account-theme { grid-template-columns: minmax(0, 1fr); align-items: start; gap: 8px; }
+  .segmented--compact {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    justify-self: stretch;
+  }
+  .segmented--compact .segmented-option { min-height: 40px; font-size: 12px; }
 }

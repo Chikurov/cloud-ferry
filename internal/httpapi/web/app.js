@@ -1013,12 +1013,15 @@ function renderSetup(options = {}) {
     ? 'Сохранить и получить QR'
     : 'Подключиться';
   if (wizard.method === 'yandex') {
-    if (yandexAuth.available === true) {
-      /* Уже настроенный QR: главное действие — «Войти через Яндекс» в теле. */
-      next.hidden = true;
-    } else if (yandexAuth.status === 'waiting') {
+    const active = yandexAuth.status === 'waiting' || yandexAuth.status === 'starting';
+    if (active) {
+      /* Код уже показывается в панели: отмена живёт только там, футер
+         не должен дублировать её второй кнопкой. */
       next.hidden = true;
       if (actions) actions.hidden = true;
+    } else if (yandexAuth.available === true) {
+      /* Настроенный QR: главное действие — «Войти через Яндекс» в теле. */
+      next.hidden = true;
     }
   }
   /* Live-регион способа заполняем после вставки разметки: пустой узел,
@@ -1679,10 +1682,12 @@ syncThemeControls();
 function renderHeader() {
   const account = currentAccount();
   const switcher = $('#account-switcher');
+  const addAccount = $('#add-account');
   const settings = $('#settings-button');
   const dialog = $('#account-dialog');
   if (!account) {
     if (switcher) switcher.hidden = true;
+    if (addAccount) addAccount.hidden = true;
     if (settings) settings.hidden = true;
     if (dialog && dialog.open) {
       accountFocusRestore = false;
@@ -1694,6 +1699,7 @@ function renderHeader() {
     switcher.hidden = false;
     renderAccountSwitcher(switcher, account);
   }
+  if (addAccount) addAccount.hidden = false;
   if (settings) {
     settings.hidden = false;
     settings.dataset.status = accountAccess(account).tone;
@@ -1721,7 +1727,7 @@ function renderAccountSwitcher(switcher, activeAccount) {
       const label = accountLogin(account) || name;
       return `<div class="account-pill${active ? ' is-active' : ''}" data-account-id="${escapeHtml(account.id)}">
         <button class="account-select" type="button" data-account-action="switch" data-id="${escapeHtml(account.id)}" aria-pressed="${active ? 'true' : 'false'}"><span class="account-avatar" aria-hidden="true" data-i18n-skip>${escapeHtml(accountInitials(account))}</span><span class="account-name" data-i18n-skip>${escapeHtml(label)}</span></button>
-        <details class="account-menu"><summary aria-label="Меню аккаунта" title="Меню аккаунта">⋮</summary><div class="account-pop"><button type="button" data-account-action="switch" data-id="${escapeHtml(account.id)}">Переключить</button><button type="button" data-account-action="exit" data-id="${escapeHtml(account.id)}">Отключить</button><button type="button" data-account-action="add">Подключить ещё</button></div></details>
+        <details class="account-menu"><summary aria-label="Меню аккаунта" title="Меню аккаунта">⋮</summary><div class="account-pop"><button type="button" data-account-action="exit" data-id="${escapeHtml(account.id)}">Отключить</button></div></details>
       </div>`;
     }).join('');
     switcher._signature = signature;
@@ -5451,16 +5457,13 @@ document.addEventListener('keydown', (event) => {
     }
   }
 });
+$('#add-account')?.addEventListener('click', () => { location.hash = '#/setup'; });
 $('#settings-button')?.addEventListener('click', () => openAccountPanel());
 $('#account-switcher')?.addEventListener('click', (event) => {
   const action = event.target.closest ? event.target.closest('[data-account-action]') : null;
   if (!action) return;
   const menu = action.closest('details');
   if (menu) menu.open = false;
-  if (action.dataset.accountAction === 'add') {
-    location.hash = '#/setup';
-    return;
-  }
   const id = action.dataset.id || '';
   if (!id) return;
   if (action.dataset.accountAction === 'exit') {

@@ -36,7 +36,9 @@ SHOT_BOOT = """<script>
   if (forced === 'light' || forced === 'dark') {
     try { localStorage.setItem('cloudferry-theme', forced); } catch (e) { /* ignore */ }
   }
-  if (params.get('shot') || params.has('freeze')) {
+  // Screenshot mode is explicit: a fixture (shot=...) must stay interactive
+  // unless freeze=1 asks for a cursor-free capture.
+  if (params.has('freeze')) {
     document.documentElement.setAttribute('data-shot', params.get('shot') || 'freeze');
   }
 })();

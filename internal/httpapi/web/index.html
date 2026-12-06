@@ -76,7 +76,7 @@
 
   <div id="app-view" class="shell" hidden>
     <header class="shell-head">
-      <a class="brand" href="#/">
+      <a class="brand" href="#/" aria-label="Cloud Ferry">
         <span class="logo" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7.2 18a4.2 4.2 0 0 1-.4-8.38A5.6 5.6 0 0 1 17.6 10.6 3.7 3.7 0 0 1 17 18H7.2Z"/></svg>
         </span>
@@ -84,6 +84,9 @@
       </a>
       <div class="shell-actions">
         <span id="offline-dot" class="offline-dot" title="Нет связи с сервером" hidden><span class="sr-only">Нет связи с сервером</span></span>
+        <button class="account-add" id="add-account" type="button" aria-label="Подключить ещё аккаунт" title="Подключить ещё аккаунт" hidden>
+          <svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M12 6v12M6 12h12"/></svg>
+        </button>
         <div id="account-switcher" class="account-switcher" role="group" aria-label="Подключённые аккаунты" hidden></div>
         <button class="settings-button" id="settings-button" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="account-dialog" aria-label="Настройки" title="Настройки" hidden>
           <svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.86 2.86-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V21h-4v-.08A1.7 1.7 0 0 0 9 19.36a1.7 1.7 0 0 0-1.88.34l-.06.06-2.86-2.86.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3v-4h.08A1.7 1.7 0 0 0 4.64 9a1.7 1.7 0 0 0-.34-1.88l-.06-.06L7.1 4.2l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1.03-1.56V3h4v.08A1.7 1.7 0 0 0 15 4.64a1.7 1.7 0 0 0 1.88-.34l.06-.06 2.86 2.86-.06.06A1.7 1.7 0 0 0 19.4 9a1.7 1.7 0 0 0 1.56 1.03H21v4h-.08A1.7 1.7 0 0 0 19.4 15Z"/></svg>
@@ -243,21 +246,23 @@
 
       <p class="account-probe-result" id="account-probe-result" role="status" aria-live="polite" hidden></p>
 
-      <section class="account-theme" aria-labelledby="account-theme-title">
-        <h3 class="account-theme-title" id="account-theme-title">Тема</h3>
-        <div class="theme-choice" role="group" aria-label="Тема оформления">
-          <button class="theme-choice-option js-theme-set" type="button" data-theme-value="light" aria-pressed="false">Светлая</button>
-          <button class="theme-choice-option js-theme-set" type="button" data-theme-value="dark" aria-pressed="false">Тёмная</button>
-        </div>
-      </section>
+      <div class="account-preferences">
+        <section class="account-theme" aria-labelledby="account-theme-title">
+          <h3 class="account-theme-title" id="account-theme-title">Тема</h3>
+          <div class="segmented segmented--compact" role="group" aria-label="Тема оформления">
+            <button class="segmented-option js-theme-set" type="button" data-theme-value="light" aria-pressed="false">Светлая</button>
+            <button class="segmented-option js-theme-set" type="button" data-theme-value="dark" aria-pressed="false">Тёмная</button>
+          </div>
+        </section>
 
-      <section class="account-theme" aria-labelledby="account-language-title">
-        <h3 class="account-theme-title" id="account-language-title">Язык</h3>
-        <div class="theme-choice" role="group" aria-label="Язык интерфейса">
-          <button class="theme-choice-option" type="button" data-lang-value="ru" aria-pressed="true">Русский</button>
-          <button class="theme-choice-option" type="button" data-lang-value="en" aria-pressed="false">English</button>
-        </div>
-      </section>
+        <section class="account-theme" aria-labelledby="account-language-title">
+          <h3 class="account-theme-title" id="account-language-title">Язык</h3>
+          <div class="segmented segmented--compact" role="group" aria-label="Язык интерфейса">
+            <button class="segmented-option" type="button" data-lang-value="ru" aria-pressed="true">Русский</button>
+            <button class="segmented-option" type="button" data-lang-value="en" aria-pressed="false">English</button>
+          </div>
+        </section>
+      </div>
     </div>
   </dialog>
 

@@ -15,7 +15,9 @@
   if (forced === 'light' || forced === 'dark') {
     try { localStorage.setItem('cloudferry-theme', forced); } catch (e) { /* ignore */ }
   }
-  if (params.get('shot') || params.has('freeze')) {
+  // Screenshot mode is explicit: a fixture (shot=...) must stay interactive
+  // unless freeze=1 asks for a cursor-free capture.
+  if (params.has('freeze')) {
     document.documentElement.setAttribute('data-shot', params.get('shot') || 'freeze');
   }
 })();
@@ -207,7 +209,7 @@
     'Создать пароль ↗': 'Create password ↗',
     'Переключить': 'Switch',
     'Отключить': 'Disconnect',
-    'Подключить ещё': 'Connect another',
+    'Подключить ещё аккаунт': 'Connect another account',
     'Вставьте ID приложения.': 'Enter the app ID.',
     'Вставьте секрет приложения.': 'Enter the app secret.',
     'Доступ скопирован.': 'Access copied.',
@@ -3054,7 +3056,6 @@ input:focus, select:focus, textarea:focus {
 .account-chip:focus-visible,
 .menu-item:focus-visible,
 .method-option:focus-visible,
-.theme-choice-option:focus-visible,
 .token-help-toggle:focus-visible,
 .field-action:focus-visible,
 .brand:focus-visible,
@@ -3233,7 +3234,7 @@ body:has(dialog[open]) { overflow: hidden; }
 .account-body {
   display: grid;
   flex: 1;
-  gap: 10px;
+  gap: 6px;
   min-height: 0;
   padding: 0 16px 12px;
   overflow-y: auto;
@@ -3299,6 +3300,7 @@ body:has(dialog[open]) { overflow: hidden; }
 .account-meter-title,
 .account-server-title {
   min-width: 0;
+  margin: 0;
   color: var(--ink);
   font-size: var(--text-sm);
   font-weight: 600;
@@ -3344,12 +3346,8 @@ body:has(dialog[open]) { overflow: hidden; }
 .account-probe-result--ok { background: var(--ok-tint); color: var(--ok); }
 .account-probe-result--error { background: var(--amber-tint); color: var(--amber); }
 .account-probe-result--busy { background: var(--accent-soft); color: var(--accent); }
-.account-theme { display:grid; gap:8px; padding:10px 12px; border:1px solid var(--hairline); border-radius:var(--r-control); background:var(--surface-raised); }
-.account-theme-title { color:var(--ink); font-size:var(--text-sm); font-weight:600; line-height:18px; }
-.theme-choice { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
-.theme-choice-option { min-height:38px; padding:4px 10px; border:1px solid var(--border-control); border-radius:var(--r-sm); background:var(--surface-raised); color:var(--ink-soft); font-size:var(--text-sm); font-weight:500; line-height:18px; cursor:pointer; }
-.theme-choice-option:hover { border-color:var(--accent); color:var(--ink); }
-.theme-choice-option[aria-pressed="true"] { border-color:var(--accent); background:var(--accent-soft); color:var(--accent); }
+.account-theme { display:grid; gap:5px; padding:8px 12px; border:1px solid var(--hairline); border-radius:var(--r-control); background:var(--surface-raised); }
+.account-theme-title { margin:0; color:var(--ink); font-size:var(--text-sm); font-weight:600; line-height:18px; }
 
 /* П4: офлайн — полоса в потоке под шапкой. Она не перекрывает ячейки и не
    переводит фокус: данные остаются последними известными. */
@@ -4681,6 +4679,7 @@ body:has(dialog[open]) { overflow: hidden; }
   overflow: visible;
 }
 .account-pill {
+  position: relative;
   display: flex;
   align-items: center;
   flex: none;
@@ -4733,7 +4732,7 @@ body:has(dialog[open]) { overflow: hidden; }
   font-weight: 650;
   line-height: 1;
 }
-.account-menu { position: relative; flex: none; }
+.account-menu { position: static; flex: none; }
 .account-menu summary {
   display: grid;
   place-items: center;
@@ -4752,28 +4751,31 @@ body:has(dialog[open]) { overflow: hidden; }
 .account-pop {
   position: absolute;
   z-index: 40;
-  top: calc(100% + 5px);
+  top: calc(100% + 8px);
   right: 0;
   display: grid;
-  gap: 2px;
-  min-width: 132px;
-  padding: 4px;
+  gap: 0;
+  min-width: 140px;
+  padding: 3px;
   border: 1px solid var(--hairline);
-  border-radius: 11px;
+  border-radius: 10px;
   background: var(--surface-raised);
   box-shadow: var(--shadow-raised);
 }
 .account-pop button {
-  padding: 9px 11px;
+  min-height: 32px;
+  padding: 5px 10px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 6px;
   background: transparent;
   color: var(--ink);
   text-align: left;
   cursor: pointer;
   font: inherit;
   font-size: 12px;
+  line-height: 18px;
 }
+.account-pop button + button { margin-top: 1px; }
 .account-pop button:hover { background: var(--surface-sunken); }
 .account-pop button[data-account-action="exit"] { color: var(--err); }
 .settings-button {
@@ -4887,7 +4889,8 @@ body:has(dialog[open]) { overflow: hidden; }
   background: color-mix(in srgb, var(--accent) 14%, var(--surface));
   color: var(--ink);
 }
-.yandex-intro { gap: 16px; margin-top: 18px; }
+.setup-fields { margin-top: 16px; }
+.yandex-intro { gap: 16px; margin-top: 0; }
 .setup-step { display: grid; gap: 4px; width: 100%; }
 .setup-step-title { color: var(--ink); font-size: 13px; font-weight: 650; line-height: 1.4; }
 .setup-step .note { margin: 0; font-size: 12px; line-height: 1.6; }
@@ -4958,6 +4961,125 @@ body:has(dialog[open]) { overflow: hidden; }
   #job-list .job-row .job-files-toggle .icon { width: 14px; height: 14px; }
 }
 
+/* One shared segmented control for auth methods, theme and language. */
+.segmented {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+  background: var(--surface-sunken);
+}
+.segmented-option {
+  min-height: 36px;
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+  cursor: pointer;
+}
+.segmented-option:hover { border-color: var(--border-control); color: var(--ink); }
+.segmented-option[aria-checked="true"],
+.segmented-option[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--hairline));
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  color: var(--ink);
+}
+.segmented-option:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+.account-add {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px dashed var(--border-control);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.account-add:hover { border-color: var(--accent); color: var(--accent); background: var(--surface-sunken); }
+.account-add:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.account-add .icon { width: 16px; height: 16px; }
+@media (max-width: 560px) {
+  .account-add { width: 32px; height: 32px; }
+}
+
+@media (max-width: 560px) {
+  /* Keep the header readable: the mark remains, the wordmark is redundant. */
+  #app-view .brand-name { display: none; }
+  #app-view .brand { gap: 0; }
+}
+
+/* Settings variant A: flat account information and compact preferences. */
+.account-body { gap: 0; }
+.account-facts {
+  gap: 8px;
+  padding-bottom: 10px;
+}
+.account-fact { padding-bottom: 0; border-bottom: 0; }
+.account-meter,
+.account-server {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 10px 0;
+}
+.account-meter { padding-top: 12px; }
+.account-server { padding-top: 8px; }
+.account-preferences {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+}
+.account-theme {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.account-theme-title { margin: 0; font-size: 14px; font-weight: 500; }
+.segmented--compact {
+  display: inline-flex;
+  justify-self: end;
+  gap: 2px;
+  padding: 2px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--surface-sunken);
+}
+.segmented--compact .segmented-option {
+  min-height: 30px;
+  padding: 2px 9px;
+  border: 0;
+  border-radius: 7px;
+  font-size: 11px;
+}
+@media (max-width: 640px) {
+  .account-theme { grid-template-columns: minmax(0, 1fr); align-items: start; gap: 8px; }
+  .segmented--compact {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    justify-self: stretch;
+  }
+  .segmented--compact .segmented-option { min-height: 40px; font-size: 12px; }
+}
+
 </style>
 </head>
 <body>
@@ -5023,7 +5145,7 @@ body:has(dialog[open]) { overflow: hidden; }
 
   <div id="app-view" class="shell" hidden>
     <header class="shell-head">
-      <a class="brand" href="#/">
+      <a class="brand" href="#/" aria-label="Cloud Ferry">
         <span class="logo" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7.2 18a4.2 4.2 0 0 1-.4-8.38A5.6 5.6 0 0 1 17.6 10.6 3.7 3.7 0 0 1 17 18H7.2Z"/></svg>
         </span>
@@ -5031,6 +5153,9 @@ body:has(dialog[open]) { overflow: hidden; }
       </a>
       <div class="shell-actions">
         <span id="offline-dot" class="offline-dot" title="Нет связи с сервером" hidden><span class="sr-only">Нет связи с сервером</span></span>
+        <button class="account-add" id="add-account" type="button" aria-label="Подключить ещё аккаунт" title="Подключить ещё аккаунт" hidden>
+          <svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M12 6v12M6 12h12"/></svg>
+        </button>
         <div id="account-switcher" class="account-switcher" role="group" aria-label="Подключённые аккаунты" hidden></div>
         <button class="settings-button" id="settings-button" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="account-dialog" aria-label="Настройки" title="Настройки" hidden>
           <svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.86 2.86-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V21h-4v-.08A1.7 1.7 0 0 0 9 19.36a1.7 1.7 0 0 0-1.88.34l-.06.06-2.86-2.86.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3v-4h.08A1.7 1.7 0 0 0 4.64 9a1.7 1.7 0 0 0-.34-1.88l-.06-.06L7.1 4.2l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1.03-1.56V3h4v.08A1.7 1.7 0 0 0 15 4.64a1.7 1.7 0 0 0 1.88-.34l.06-.06 2.86 2.86-.06.06A1.7 1.7 0 0 0 19.4 9a1.7 1.7 0 0 0 1.56 1.03H21v4h-.08A1.7 1.7 0 0 0 19.4 15Z"/></svg>
@@ -5190,21 +5315,23 @@ body:has(dialog[open]) { overflow: hidden; }
 
       <p class="account-probe-result" id="account-probe-result" role="status" aria-live="polite" hidden></p>
 
-      <section class="account-theme" aria-labelledby="account-theme-title">
-        <h3 class="account-theme-title" id="account-theme-title">Тема</h3>
-        <div class="theme-choice" role="group" aria-label="Тема оформления">
-          <button class="theme-choice-option js-theme-set" type="button" data-theme-value="light" aria-pressed="false">Светлая</button>
-          <button class="theme-choice-option js-theme-set" type="button" data-theme-value="dark" aria-pressed="false">Тёмная</button>
-        </div>
-      </section>
+      <div class="account-preferences">
+        <section class="account-theme" aria-labelledby="account-theme-title">
+          <h3 class="account-theme-title" id="account-theme-title">Тема</h3>
+          <div class="segmented segmented--compact" role="group" aria-label="Тема оформления">
+            <button class="segmented-option js-theme-set" type="button" data-theme-value="light" aria-pressed="false">Светлая</button>
+            <button class="segmented-option js-theme-set" type="button" data-theme-value="dark" aria-pressed="false">Тёмная</button>
+          </div>
+        </section>
 
-      <section class="account-theme" aria-labelledby="account-language-title">
-        <h3 class="account-theme-title" id="account-language-title">Язык</h3>
-        <div class="theme-choice" role="group" aria-label="Язык интерфейса">
-          <button class="theme-choice-option" type="button" data-lang-value="ru" aria-pressed="true">Русский</button>
-          <button class="theme-choice-option" type="button" data-lang-value="en" aria-pressed="false">English</button>
-        </div>
-      </section>
+        <section class="account-theme" aria-labelledby="account-language-title">
+          <h3 class="account-theme-title" id="account-language-title">Язык</h3>
+          <div class="segmented segmented--compact" role="group" aria-label="Язык интерфейса">
+            <button class="segmented-option" type="button" data-lang-value="ru" aria-pressed="true">Русский</button>
+            <button class="segmented-option" type="button" data-lang-value="en" aria-pressed="false">English</button>
+          </div>
+        </section>
+      </div>
     </div>
   </dialog>
 
@@ -5454,9 +5581,9 @@ function availableMethods() {
 function methodSwitch() {
   const options = availableMethods().map((method) => {
     const active = wizard.method === method;
-    return `<button class="method-option" type="button" role="radio" id="method-${method}" data-method="${method}" aria-checked="${active ? 'true' : 'false'}" tabindex="${active ? '0' : '-1'}">${escapeHtml(SETUP_METHODS[method])}</button>`;
+    return `<button class="segmented-option method-option" type="button" role="radio" id="method-${method}" data-method="${method}" aria-checked="${active ? 'true' : 'false'}" tabindex="${active ? '0' : '-1'}">${escapeHtml(SETUP_METHODS[method])}</button>`;
   }).join('');
-  return `<div class="method-switch" role="radiogroup" aria-label="Способ входа">${options}</div>`;
+  return `<div class="segmented method-switch" role="radiogroup" aria-label="Способ входа">${options}</div>`;
 }
 
 function loginFields() {
@@ -6778,12 +6905,15 @@ function renderSetup(options = {}) {
     ? 'Сохранить и получить QR'
     : 'Подключиться';
   if (wizard.method === 'yandex') {
-    if (yandexAuth.available === true) {
-      /* Уже настроенный QR: главное действие — «Войти через Яндекс» в теле. */
-      next.hidden = true;
-    } else if (yandexAuth.status === 'waiting') {
+    const active = yandexAuth.status === 'waiting' || yandexAuth.status === 'starting';
+    if (active) {
+      /* Код уже показывается в панели: отмена живёт только там, футер
+         не должен дублировать её второй кнопкой. */
       next.hidden = true;
       if (actions) actions.hidden = true;
+    } else if (yandexAuth.available === true) {
+      /* Настроенный QR: главное действие — «Войти через Яндекс» в теле. */
+      next.hidden = true;
     }
   }
   /* Live-регион способа заполняем после вставки разметки: пустой узел,
@@ -7444,10 +7574,12 @@ syncThemeControls();
 function renderHeader() {
   const account = currentAccount();
   const switcher = $('#account-switcher');
+  const addAccount = $('#add-account');
   const settings = $('#settings-button');
   const dialog = $('#account-dialog');
   if (!account) {
     if (switcher) switcher.hidden = true;
+    if (addAccount) addAccount.hidden = true;
     if (settings) settings.hidden = true;
     if (dialog && dialog.open) {
       accountFocusRestore = false;
@@ -7459,6 +7591,7 @@ function renderHeader() {
     switcher.hidden = false;
     renderAccountSwitcher(switcher, account);
   }
+  if (addAccount) addAccount.hidden = false;
   if (settings) {
     settings.hidden = false;
     settings.dataset.status = accountAccess(account).tone;
@@ -7486,7 +7619,7 @@ function renderAccountSwitcher(switcher, activeAccount) {
       const label = accountLogin(account) || name;
       return `<div class="account-pill${active ? ' is-active' : ''}" data-account-id="${escapeHtml(account.id)}">
         <button class="account-select" type="button" data-account-action="switch" data-id="${escapeHtml(account.id)}" aria-pressed="${active ? 'true' : 'false'}"><span class="account-avatar" aria-hidden="true" data-i18n-skip>${escapeHtml(accountInitials(account))}</span><span class="account-name" data-i18n-skip>${escapeHtml(label)}</span></button>
-        <details class="account-menu"><summary aria-label="Меню аккаунта" title="Меню аккаунта">⋮</summary><div class="account-pop"><button type="button" data-account-action="switch" data-id="${escapeHtml(account.id)}">Переключить</button><button type="button" data-account-action="exit" data-id="${escapeHtml(account.id)}">Отключить</button><button type="button" data-account-action="add">Подключить ещё</button></div></details>
+        <details class="account-menu"><summary aria-label="Меню аккаунта" title="Меню аккаунта">⋮</summary><div class="account-pop"><button type="button" data-account-action="exit" data-id="${escapeHtml(account.id)}">Отключить</button></div></details>
       </div>`;
     }).join('');
     switcher._signature = signature;
@@ -11216,16 +11349,13 @@ document.addEventListener('keydown', (event) => {
     }
   }
 });
+$('#add-account')?.addEventListener('click', () => { location.hash = '#/setup'; });
 $('#settings-button')?.addEventListener('click', () => openAccountPanel());
 $('#account-switcher')?.addEventListener('click', (event) => {
   const action = event.target.closest ? event.target.closest('[data-account-action]') : null;
   if (!action) return;
   const menu = action.closest('details');
   if (menu) menu.open = false;
-  if (action.dataset.accountAction === 'add') {
-    location.hash = '#/setup';
-    return;
-  }
   const id = action.dataset.id || '';
   if (!id) return;
   if (action.dataset.accountAction === 'exit') {

@@ -159,7 +159,7 @@
     'Создать пароль ↗': 'Create password ↗',
     'Переключить': 'Switch',
     'Отключить': 'Disconnect',
-    'Подключить ещё': 'Connect another',
+    'Подключить ещё аккаунт': 'Connect another account',
     'Вставьте ID приложения.': 'Enter the app ID.',
     'Вставьте секрет приложения.': 'Enter the app secret.',
     'Доступ скопирован.': 'Access copied.',

@@ -27,9 +27,9 @@ function availableMethods() {
 function methodSwitch() {
   const options = availableMethods().map((method) => {
     const active = wizard.method === method;
-    return `<button class="method-option" type="button" role="radio" id="method-${method}" data-method="${method}" aria-checked="${active ? 'true' : 'false'}" tabindex="${active ? '0' : '-1'}">${escapeHtml(SETUP_METHODS[method])}</button>`;
+    return `<button class="segmented-option method-option" type="button" role="radio" id="method-${method}" data-method="${method}" aria-checked="${active ? 'true' : 'false'}" tabindex="${active ? '0' : '-1'}">${escapeHtml(SETUP_METHODS[method])}</button>`;
   }).join('');
-  return `<div class="method-switch" role="radiogroup" aria-label="Способ входа">${options}</div>`;
+  return `<div class="segmented method-switch" role="radiogroup" aria-label="Способ входа">${options}</div>`;
 }
 
 function loginFields() {
