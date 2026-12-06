@@ -207,7 +207,7 @@ def shot_home(browser, base: str, out: Path, theme: str, name: str) -> dict:
                 && /\\/с|≈/.test(stats.textContent);
             }"""
         )
-        page.locator("#flow-start").wait_for(state="visible")
+        page.locator("#flow-start-add:visible, #flow-start:visible").first.wait_for(state="visible")
         return capture(page, out / name, clip=HOME_CLIP)
     finally:
         context.close()
@@ -219,7 +219,7 @@ def shot_downloads(browser, base: str, out: Path, theme: str, name: str) -> dict
         open_preview(page, base, "downloads", theme)
         page.wait_for_selector("#job-list .job-row")
         page.wait_for_function("() => document.querySelectorAll('#job-list .job-row').length >= 4")
-        page.locator("#flow-start").wait_for(state="visible")
+        page.locator("#flow-start-add:visible, #flow-start:visible").first.wait_for(state="visible")
         return capture(page, out / name)
     finally:
         context.close()
@@ -254,7 +254,7 @@ def shot_select_files(browser, base: str, out: Path, theme: str, name: str) -> d
     context, page = new_page(browser, theme)
     try:
         open_preview(page, base, "select", theme)
-        page.locator("#flow-start").click()
+        page.locator("#flow-start-add:visible, #flow-start:visible").first.click()
         page.wait_for_selector("#folder-dialog[open]")
         select_demo_folders(page)
         page.locator("#folder-choose").wait_for(state="visible")
@@ -268,7 +268,7 @@ def shot_destination(browser, base: str, out: Path, theme: str, name: str) -> di
     context, page = new_page(browser, theme)
     try:
         open_preview(page, base, "destination", theme)
-        page.locator("#flow-start").click()
+        page.locator("#flow-start-add:visible, #flow-start:visible").first.click()
         page.wait_for_selector("#folder-dialog[open]")
         select_demo_folders(page)
         page.locator("#folder-choose").click()  # Далее → review

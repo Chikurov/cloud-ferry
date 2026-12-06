@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""UI regression checks for the refreshed Cloud Ferry dashboard and auth flow.
+
+This is a local Playwright check: it serves the repository, uses the demo
+fixtures in preview.html, and does not need rclone or Umbrel. Run it after
+changing the embedded web UI:
+
+    python3 scripts/build_preview.py
+    python3 scripts/ui_check.py
+"""
+
+from __future__ import annotations
+
+import argparse
+import http.server
+import socketserver
+import sys
+import threading
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+CHROMIUM = Path("/Applications/Chromium.app/Contents/MacOS/Chromium")
+VIEWPORT = {"width": 1100, "height": 800}
+
+
+class QuietHandler(http.server.SimpleHTTPRequestHandler):
+    def __init__(self, *args, directory=None, **kwargs):
+        super().__init__(*args, directory=str(directory or ROOT), **kwargs)
+
+    def log_message(self, *args):  # noqa: A003
+        return
+
+
+def serve(root: Path):
+    handler = lambda *a, **k: QuietHandler(*a, directory=root, **k)  # noqa: E731
+    httpd = socketserver.ThreadingTCPServer(("127.0.0.1", 0), handler)
+    httpd.allow_reuse_address = True
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    host, port = httpd.server_address
+    return httpd, f"http://{host}:{port}"
+
+
+def open_page(browser, base: str, path: str, theme: str = "dark"):
+    context = browser.new_context(
+        viewport=VIEWPORT,
+        locale="ru-RU",
+        color_scheme=theme,
+        permissions=["clipboard-read", "clipboard-write"],
+    )
+    page = context.new_page()
+    page.goto(base + path, wait_until="networkidle")
+    page.wait_for_function(
+        "() => { const b = document.querySelector('#boot-view'); return !b || b.hidden; }"
+    )
+    return context, page
+
+
+def check(failures, condition, message):
+    if not condition:
+        failures.append(message)
+
+
+def run(browser, base: str) -> list[str]:
+    failures = []
+
+    # Header, compact list, inline details and the downloads action.
+    context, page = open_page(browser, base, "/preview.html?shot=downloads&freeze=1&lang=ru&theme=dark")
+    page.wait_for_selector("#job-list .job-row")
+    check(failures, page.locator(".account-pill").count() == 1, "header: expected one account pill")
+    check(failures, page.locator(".account-name").first.inner_text().strip() == "alex.demo", "header: wrong account name")
+    check(failures, page.locator(".account-menu summary").first.inner_text().strip() == "⋮", "header: account menu must be vertical")
+    check(failures, page.locator("#settings-button").is_visible(), "header: settings button is missing")
+    check(failures, page.locator("#downloads-head").is_visible(), "downloads: heading is missing")
+    check(failures, page.locator("#flow-start-add").is_visible(), "downloads: plus action is missing")
+    check(failures, page.locator("#flow-start").is_visible() is False, "downloads: empty-state action must be hidden")
+    panel = page.locator("#job-list").bounding_box()
+    check(failures, bool(panel) and panel["width"] <= 560.5, f"downloads: panel width is {panel and panel['width']}")
+    check(failures, page.locator(".job-files-toggle").first.evaluate("el => !!el.closest('.task-stats')"), "downloads: details must be inline with metadata")
+    page.locator("#flow-start-add").click()
+    page.wait_for_selector("#folder-dialog[open]")
+    page.keyboard.press("Escape")
+    context.close()
+
+    # Empty state: no heading copy, only the new-download action.
+    context, page = open_page(browser, base, "/preview.html?shot=home&freeze=1&lang=ru&theme=dark")
+    page.wait_for_selector("#job-list .job-row")
+    page.evaluate("() => { window.__CF_DEMO__.jobs.splice(0, window.__CF_DEMO__.jobs.length); }")
+    page.wait_for_function("() => document.querySelectorAll('#job-list .job-row').length === 0", timeout=8000)
+    page.wait_for_function("() => !document.querySelector('#home-empty').hidden")
+    check(failures, page.locator("#flow-start").is_visible(), "empty: new-download action is missing")
+    check(failures, page.locator("#flow-start").inner_text().strip() == "Новая загрузка", "empty: wrong action label")
+    check(failures, page.locator("#downloads-head").is_visible() is False, "empty: downloads heading must be hidden")
+    check(failures, page.locator("#job-list").is_visible() is False, "empty: job panel must be hidden")
+    check(failures, "Пока нет загрузок" not in page.locator("#home-view").inner_text(), "empty: old empty-state copy is still visible")
+    page.locator("#flow-start").click()
+    page.wait_for_selector("#folder-dialog[open]")
+    page.keyboard.press("Escape")
+    context.close()
+
+    # Account switching and the account menu.
+    context, page = open_page(browser, base, "/preview.html?shot=home&freeze=1&lang=ru&theme=dark")
+    page.wait_for_selector(".account-pill")
+    page.evaluate(
+        """() => window.__CF_DEMO__.accounts.push({
+          id: 'second', login: 'studio.demo', name: 'Яндекс Диск',
+          provider: 'yandex-token', status: 'ok'
+        })"""
+    )
+    page.wait_for_function("() => document.querySelectorAll('.account-pill').length === 2", timeout=8000)
+    page.locator(".account-pill").first.locator(".account-select").click()
+    page.wait_for_function("() => document.querySelector('.account-pill.is-active .account-name')?.textContent === 'alex.demo'")
+    page.locator(".account-pill").nth(1).locator(".account-select").click()
+    page.wait_for_function("() => document.querySelector('.account-pill.is-active .account-name')?.textContent === 'studio.demo'")
+    page.locator(".account-pill.is-active .account-menu summary").click()
+    check(failures, page.locator(".account-pill.is-active .account-pop").is_visible(), "accounts: menu did not open")
+    menu_text = page.locator(".account-pill.is-active .account-pop").inner_text()
+    for label in ("Переключить", "Отключить", "Подключить ещё"):
+        check(failures, label in menu_text, f"accounts: menu is missing {label}")
+    page.keyboard.press("Escape")
+    page.locator("#settings-button").click()
+    check(failures, page.locator("#account-dialog").is_visible(), "accounts: settings did not open")
+    page.keyboard.press("Escape")
+    page.locator(".account-pill.is-active .account-menu summary").click()
+    page.locator(".account-pill.is-active [data-account-action='add']").click()
+    page.wait_for_function("() => location.hash === '#/setup'")
+    page.wait_for_selector("#setup-view:visible")
+    check(failures, page.locator("#setup-view").is_visible(), "accounts: connect-another did not open setup")
+    context.close()
+
+    # QR setup: compact card, inline link, scope copy and footer action.
+    context, page = open_page(browser, base, "/preview.html?shot=connect&freeze=1&lang=ru&theme=dark&manual#/setup")
+    page.wait_for_selector("#setup-title")
+    check(failures, page.locator("#setup-title").inner_text().strip() == "Вход", "auth: wrong title")
+    check(failures, page.locator(".setup-lead").count() == 0, "auth: redundant lead is present")
+    check(failures, page.locator("#setup-view .setup-lang").count() == 0, "auth: language switch is still on setup")
+    check(failures, page.locator("#setup-next").is_visible(), "auth: QR footer action is hidden")
+    check(failures, page.locator("#setup-next").inner_text().strip() == "Сохранить и получить QR", "auth: wrong QR action")
+    check(failures, page.locator("#yandex-setup-save").count() == 0, "auth: duplicate QR action is present")
+    check(failures, page.locator("#f-client").get_attribute("placeholder") in (None, ""), "auth: ID field has a hint")
+    check(failures, page.locator("#f-secret").get_attribute("placeholder") in (None, ""), "auth: secret field has a hint")
+    check(failures, page.locator("a[href='https://oauth.yandex.ru/client/new']").count() == 1, "auth: app link is missing")
+    page.locator("#copy-client-scope").click()
+    page.wait_for_timeout(150)
+    copied = page.evaluate("() => navigator.clipboard.readText()")
+    check(failures, copied == "cloud_api:disk.read", f"auth: copied {copied!r}")
+    page.locator("#method-webdav").click()
+    page.wait_for_timeout(200)
+    check(failures, page.locator("#f-user").get_attribute("placeholder") == "Без @yandex.ru", "auth: login hint is not inside the field")
+    check(failures, page.locator("#setup-next").inner_text().strip() == "Подключиться", "auth: wrong login action")
+    help_text = page.locator(".webdav-help").inner_text()
+    check(failures, "Нужна подписка Яндекс 360" in help_text, "auth: subscription help is missing")
+    check(failures, "Создать пароль" in help_text, "auth: create-password link is missing")
+    context.close()
+    return failures
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--chromium", type=Path, default=CHROMIUM)
+    args = parser.parse_args()
+
+    httpd, base = serve(ROOT)
+    failures: list[str] = []
+    try:
+        with sync_playwright() as p:
+            launch = {"headless": True, "args": ["--hide-scrollbars", "--disable-lcd-text", "--font-render-hinting=none"]}
+            if args.chromium.exists():
+                launch["executable_path"] = str(args.chromium)
+            browser = p.chromium.launch(**launch)
+            failures = run(browser, base)
+            browser.close()
+    finally:
+        httpd.shutdown()
+
+    if failures:
+        print("FAIL")
+        for failure in failures:
+            print(" -", failure)
+        return 1
+    print("UI checks OK")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

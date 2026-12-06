@@ -62,10 +62,6 @@
       </span>
       <span>Cloud Ferry</span>
     </div>
-    <div class="setup-lang" role="group" aria-label="Язык интерфейса">
-      <button class="btn btn--quiet btn--sm" type="button" data-lang-value="ru" aria-pressed="true">Русский</button>
-      <button class="btn btn--quiet btn--sm" type="button" data-lang-value="en" aria-pressed="false">English</button>
-    </div>
 
     <div class="setup-card">
       <div id="setup-body"></div>
@@ -90,11 +86,10 @@
         <button class="btn btn--quiet btn--icon" id="add-drive" type="button" title="Подключить диск" aria-label="Подключить диск" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
 
         <span id="offline-dot" class="offline-dot" title="Нет связи с сервером" hidden><span class="sr-only">Нет связи с сервером</span></span>
-        <div class="account" id="account-wrap" hidden>
-          <button class="account-chip" id="account-chip" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="account-dialog">
-            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 7h8m4 0h4M4 17h3m4 0h9"/><circle cx="14" cy="7" r="2.5"/><circle cx="9" cy="17" r="2.5"/></svg><span class="sr-only">Настройки</span>
-          </button>
-        </div>
+        <div id="account-switcher" class="account-switcher" role="group" aria-label="Подключённые аккаунты" hidden></div>
+        <button class="settings-button" id="settings-button" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="account-dialog" aria-label="Настройки" title="Настройки" hidden>
+          <svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.86 2.86-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V21h-4v-.08A1.7 1.7 0 0 0 9 19.36a1.7 1.7 0 0 0-1.88.34l-.06.06-2.86-2.86.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3v-4h.08A1.7 1.7 0 0 0 4.64 9a1.7 1.7 0 0 0-.34-1.88l-.06-.06L7.1 4.2l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1.03-1.56V3h4v.08A1.7 1.7 0 0 0 15 4.64a1.7 1.7 0 0 0 1.88-.34l.06-.06 2.86 2.86-.06.06A1.7 1.7 0 0 0 19.4 9a1.7 1.7 0 0 0 1.56 1.03H21v4h-.08A1.7 1.7 0 0 0 19.4 15Z"/></svg>
+        </button>
       </div>
     </header>
 

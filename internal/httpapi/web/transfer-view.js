@@ -25,7 +25,7 @@ function renderJobList(jobs) {
       row.className = 'cell cell--now job-row';
       row.dataset.id = job.id;
       row.innerHTML = `<div class="task-head">${icon('folder')}<h2></h2><button class="btn btn--secondary" type="button"></button></div>
-        <div class="now-body"><div class="progress job-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i></i></div><div class="task-stats"><span></span><span></span></div><div class="job-error"></div><button type="button" class="btn btn--link destination-link" data-action="change-dest" hidden>Папка сохранения</button><button class="btn btn--link job-files-toggle" type="button" data-action="job-files" aria-expanded="false" hidden></button><div class="job-files" hidden></div></div>`;
+        <div class="now-body"><div class="progress job-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i></i></div><div class="task-stats"><span class="task-size"></span><button class="btn btn--link job-files-toggle" type="button" data-action="job-files" aria-expanded="false" hidden></button><span class="task-state"></span></div><div class="job-error"></div><button type="button" class="btn btn--link destination-link" data-action="change-dest" hidden>Папка сохранения</button><div class="job-files" hidden></div></div>`;
       list.append(row);
     }
     const paths = [...jobSourcePaths(job), ...jobSourceFiles(job)];
@@ -131,7 +131,7 @@ function renderJobList(jobs) {
     releaseJobFiles(row.dataset.id);
     row.remove();
     if (hadFocus) {
-      const target = list.querySelector('button:not([hidden])') || $('#flow-start');
+      const target = list.querySelector('button:not([hidden])') || visibleStartButton();
       target?.focus({ preventScroll: true });
     }
   }

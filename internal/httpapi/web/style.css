@@ -3595,3 +3595,289 @@ body:has(dialog[open]) { overflow: hidden; }
 [hidden] { display:none !important; }
 
 .boot-drive { margin-top:18px; min-height:78px; }
+
+/* ── Account switcher in the header ─────────────────────────────────────── */
+.account-switcher {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: visible;
+}
+.account-pill {
+  display: flex;
+  align-items: center;
+  flex: none;
+  height: 42px;
+  padding: 0 4px 0 5px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.account-pill.is-active {
+  border-color: color-mix(in srgb, var(--accent) 48%, var(--hairline));
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
+}
+.account-pill:not(.is-active) { opacity: .82; }
+.account-select {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.account-avatar {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 10px;
+  font-weight: 800;
+}
+.account-pill:not(.is-active) .account-avatar {
+  background: color-mix(in srgb, var(--accent) 48%, var(--surface));
+  color: var(--ink);
+}
+.account-name {
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1;
+}
+.account-menu { position: relative; flex: none; }
+.account-menu summary {
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 32px;
+  padding: 0 0 3px;
+  border-radius: 50%;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+  list-style: none;
+}
+.account-menu summary::-webkit-details-marker { display: none; }
+.account-menu[open] summary, .account-menu summary:hover { background: var(--surface-sunken); }
+.account-pop {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 5px);
+  right: 0;
+  display: grid;
+  gap: 2px;
+  min-width: 132px;
+  padding: 4px;
+  border: 1px solid var(--hairline);
+  border-radius: 11px;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-raised);
+}
+.account-pop button {
+  padding: 9px 11px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+}
+.account-pop button:hover { background: var(--surface-sunken); }
+.account-pop button[data-account-action="exit"] { color: var(--err); }
+.settings-button {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border: 1px solid var(--hairline);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.settings-button:hover { background: var(--surface-sunken); color: var(--ink); }
+.settings-button:focus-visible, .account-select:focus-visible, .account-menu summary:focus-visible, .downloads-add:focus-visible, .home-start:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.settings-button .icon { width: 18px; height: 18px; }
+
+/* ── Dashboard: downloads list and empty action ─────────────────────────── */
+.downloads { width: min(560px, 100%); margin: 34px auto 0; }
+.downloads-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.downloads-title { margin: 0; font-size: 22px; line-height: 1.2; letter-spacing: -.04em; }
+.downloads-add {
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--hairline));
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
+  color: var(--accent);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.downloads-add .icon { width: 17px; height: 17px; }
+.downloads-add:hover { background: color-mix(in srgb, var(--accent) 17%, var(--surface)); }
+.home-empty {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 330px;
+  padding: 30px 0;
+}
+.home-start {
+  height: 52px;
+  padding: 0 22px 0 7px;
+  border-color: color-mix(in srgb, var(--accent) 48%, var(--hairline));
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  box-shadow: 0 12px 30px rgba(0,0,0,.12), 0 0 0 8px color-mix(in srgb, var(--accent) 5%, transparent);
+}
+.home-start .icon { width: 18px; height: 18px; }
+#job-list {
+  width: 100%;
+  gap: 0;
+  margin-top: 0;
+  overflow: hidden;
+  border: 1px solid var(--hairline);
+  border-radius: 16px;
+  background: var(--surface);
+}
+#job-list[hidden], #job-list:empty { display: none; }
+#job-list .job-row {
+  padding: 10px 16px 14px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+#job-list .job-row + .job-row { border-top: 1px solid var(--hairline); }
+#cell-now { margin-top: 0; }
+@media (max-width: 620px) {
+  .account-name { max-width: 68px; }
+  .downloads { width: 100%; }
+  .home-empty { min-height: 260px; }
+}
+
+/* ── Setup: compact auth card ───────────────────────────────────────────── */
+.setup { gap: 18px; }
+.setup-card { max-width: 500px; padding: 26px 28px 22px; gap: 0; }
+#setup-body { gap: 0; }
+.setup-title { font-size: 24px; line-height: 1.15; font-weight: 700; letter-spacing: -.04em; }
+.method-switch {
+  gap: 4px;
+  margin-top: 20px;
+  padding: 4px;
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+  background: var(--surface-sunken);
+}
+.method-option {
+  min-height: 40px;
+  border-color: transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.method-option[aria-checked="true"] {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--hairline));
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  color: var(--ink);
+}
+.yandex-intro { gap: 16px; margin-top: 18px; }
+.setup-step { display: grid; gap: 4px; width: 100%; }
+.setup-step-title { color: var(--ink); font-size: 13px; font-weight: 650; line-height: 1.4; }
+.setup-step .note { margin: 0; font-size: 12px; line-height: 1.6; }
+.setup-step .note a { text-decoration: underline; text-underline-offset: 3px; }
+.scope-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 5px;
+  padding: 5px 7px 5px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 9px;
+  background: var(--surface-sunken);
+}
+.scope { color: var(--ink-soft); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.scope-copy {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  color: var(--accent);
+  cursor: pointer;
+  flex: none;
+}
+.scope-copy:hover { background: var(--accent-soft); }
+.scope-copy .icon { width: 14px; height: 14px; }
+.setup-step .control { margin-top: 9px; gap: 6px; }
+.setup-step .control-label, #setup-body .control-label {
+  padding-left: 0;
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+#setup-body .control { gap: 6px; }
+#setup-body input { height: 43px; font-size: 12px; }
+.webdav-help {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.webdav-help a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+.setup-actions { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--hairline); }
+.setup-actions .btn { min-height: 41px; font-size: 12px; }
+.setup-actions .btn--primary { padding-inline: 18px; }
+@media (max-width: 560px) {
+  .setup-card { padding: 22px 18px 18px; }
+  .setup-actions .btn--primary { padding-inline: 14px; }
+}
+
+/* Compact task rows: size, details and state share one line. */
+@media (min-width: 0px) {
+  #job-list .job-row .task-stats { gap: 8px; justify-content: flex-start; }
+  #job-list .job-row .task-size { flex: none; }
+  #job-list .job-row .task-state { margin-left: auto; text-align: right; }
+  #job-list .job-row .job-files-toggle { flex: none; min-height: 0; padding: 0; font-size: 11px; }
+  #job-list .job-row .job-files-toggle .icon { width: 14px; height: 14px; }
+}

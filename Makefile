@@ -31,11 +31,12 @@ ZERO_DIGEST := sha256:0000000000000000000000000000000000000000000000000000000000
 # `make release-tag` warns loudly but still requires the pin to be committed.
 IMAGE_CHECK ?= 1
 
-.PHONY: help fmt vet test build run docker docker-push digest pin-digest set-owner set-version owner check-version check-image release-tag lint lint-images i18n-check
+.PHONY: help fmt vet test build run docker docker-push digest pin-digest set-owner set-version owner check-version check-image release-tag lint lint-images i18n-check ui-check
 
 help:
 	@echo "make test           unit tests with the race detector, no network and no rclone"
 	@echo "make i18n-check     English UI coverage smoke test (needs Playwright + Chromium)"
+	@echo "make ui-check       refreshed dashboard/auth UI checks (needs Playwright + Chromium)"
 	@echo "make build          binary in bin/cloudferry"
 	@echo "make run            run locally, rclone is spawned (SPAWN_RCLONE=true)"
 	@echo "make docker         build the image for the host platform"
@@ -63,6 +64,9 @@ test:
 # Requires Python Playwright and a system Chromium; not part of CI.
 i18n-check:
 	python3 scripts/i18n_check.py
+
+ui-check:
+	python3 scripts/ui_check.py
 
 build:
 	GOCACHE=$(GOCACHE) GOMODCACHE=$(GOMODCACHE) go build -ldflags "-X main.version=$(TAG)" -o bin/cloudferry ./cmd/cloudferry
