@@ -3433,12 +3433,6 @@ body:has(dialog[open]) { overflow: hidden; }
 .drive-name h2,.task-head h2 { font-size:16px; font-weight:600; line-height:1.35; letter-spacing:-.02em; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .drive-name small,.task-stats { color:var(--muted); font-size:13px; }
 .btn--primary { --spin: var(--on-accent); color:var(--on-accent); background:var(--accent); }
-.drive-menu { position:relative; }
-.drive-menu summary { list-style:none; cursor:pointer; width:40px; height:44px; display:grid; place-items:center; font-size:14px; letter-spacing:1px; color:var(--muted); border-radius:10px; }
-.drive-menu summary::-webkit-details-marker { display:none; }
-.drive-menu[open] summary,.drive-menu summary:hover,.drive-pop button:hover { background:var(--surface-sunken); }
-.drive-pop { background:var(--surface); position:absolute; top:calc(100% + 5px); right:0; padding:4px; width:max-content; border:1px solid var(--hairline); border-radius:12px; box-shadow:0 8px 24px #18132220; z-index:10; }
-.drive-pop button { border:0; padding:10px 14px; cursor:pointer; background:transparent; color:var(--err); border-radius:8px; }
 .cell--now { width:100%; min-height:0; padding:16px 19px; }
 .task-head,.task-stats { display:flex; align-items:center; gap:10px; }
 .task-head>svg { color:var(--accent); }
@@ -3459,7 +3453,6 @@ body:has(dialog[open]) { overflow: hidden; }
   .drive-symbol { width:34px; height:34px; }
   .drive-row .btn { padding:0 10px; }
   .drive-row .btn svg { display:none; }
-  .drive-menu summary { width:34px; }
 }
 
 #job-list { display:grid; gap:10px; }
@@ -3537,25 +3530,6 @@ body:has(dialog[open]) { overflow: hidden; }
 .setup-actions { border-top:1px solid var(--hairline); padding-top:14px; }
 .yandex-hint .btn { color:var(--on-accent); text-decoration:none; }
 .drive-name small { display:block; margin-top:2px; }
-.drive-picker-wrap { position:relative; display:inline-flex; align-items:center; max-width:100%; }
-#drive-picker {
-  appearance:none;
-  width:auto;
-  max-width:100%;
-  min-height:32px;
-  min-width:0;
-  padding:2px 28px 2px 2px;
-  border:0;
-  border-radius:8px;
-  color:var(--ink);
-  background:transparent;
-  font:inherit;
-  font-weight:600;
-  cursor:pointer;
-}
-#drive-picker:hover { background:var(--surface-sunken); }
-#drive-picker:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
-.drive-picker-caret { position:absolute; right:5px; width:20px; height:20px; color:var(--accent); pointer-events:none; }
 #job-list { gap:0; border:1px solid var(--hairline); background:var(--surface); border-radius:16px; }
 #job-list:empty { display:none; }
 #job-list .job-row { padding:10px 16px 14px; border:0; border-radius:0; background:transparent; box-shadow:none; }

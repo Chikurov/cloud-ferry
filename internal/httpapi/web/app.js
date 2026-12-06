@@ -2165,26 +2165,6 @@ function destinationPath() {
   return displayPath(flowDest || state.downloads || (root && root.path) || '/downloads');
 }
 
-/* Главный экран: компактная карточка-вход в панель. Доступ и место живут
-   в панели аккаунта, в карточке — только логин. */
-
-function updateDriveOptions(picker, activeID) {
-  const labels = state.accounts.map(drive => accountLabel(drive));
-  const signature = JSON.stringify(state.accounts.map((drive, i) => [drive.id, labels[i]]));
-  if (picker.dataset.signature !== signature) {
-    const options = state.accounts.map((drive, index) => {
-      const label = labels[index];
-      const duplicate = labels.indexOf(label) !== labels.lastIndexOf(label);
-      const option = new Option(duplicate ? label + ' · ' + (index + 1) : label, drive.id);
-      option.dataset.i18nSkip = '';
-      return option;
-    });
-    picker.replaceChildren(...options);
-    picker.dataset.signature = signature;
-  }
-  picker.value = activeID;
-}
-
 /* Панель аккаунта: статичные узлы, поэтому busy и фокус не теряются при
    каждом обновлении состояния. */
 function renderAccountPanel() {
@@ -2503,8 +2483,6 @@ function render() {
     resetFlowDraft();
   }
   const mode = account ? 'app' : 'empty';
-  const add = $('#add-drive');
-  if (add) add.hidden = true;
   if (homeMode !== mode) {
     homeMode = mode;
     const view = $('#home-view');
@@ -5356,12 +5334,6 @@ async function loadMoreJobFiles(id, trigger) {
 
 /* --- events --------------------------------------------------------------- */
 
-$('#add-drive').addEventListener('click', () => { location.hash = '#/setup'; });
-$('#home-view').addEventListener('change', event => {
-  if (event.target.id !== 'drive-picker') return;
-  activateAccount(event.target.value);
-  render();
-});
 $('#home-view').addEventListener('click', async (event) => {
   const trigger = event.target.closest('button[data-action]');
   if (!trigger) return;
@@ -5466,12 +5438,12 @@ $('#home-view').addEventListener('click', async (event) => {
    фокус на него. Выход из аккаунта живёт только в меню «•••» на главном,
    в панели — проверка доступа и места. */
 document.addEventListener('click', (event) => {
-  for (const menu of document.querySelectorAll('.drive-menu[open], .account-menu[open]')) {
+  for (const menu of document.querySelectorAll('.account-menu[open]')) {
     if (!menu.contains(event.target)) menu.open = false;
   }
 });
 document.addEventListener('keydown', (event) => {
-  const menus = document.querySelectorAll('.drive-menu[open], .account-menu[open]');
+  const menus = document.querySelectorAll('.account-menu[open]');
   if (event.key === 'Escape' && menus.length) {
     for (const menu of menus) {
       menu.open = false;

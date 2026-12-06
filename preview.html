@@ -4535,12 +4535,6 @@ body:has(dialog[open]) { overflow: hidden; }
 .drive-name h2,.task-head h2 { font-size:16px; font-weight:600; line-height:1.35; letter-spacing:-.02em; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .drive-name small,.task-stats { color:var(--muted); font-size:13px; }
 .btn--primary { --spin: var(--on-accent); color:var(--on-accent); background:var(--accent); }
-.drive-menu { position:relative; }
-.drive-menu summary { list-style:none; cursor:pointer; width:40px; height:44px; display:grid; place-items:center; font-size:14px; letter-spacing:1px; color:var(--muted); border-radius:10px; }
-.drive-menu summary::-webkit-details-marker { display:none; }
-.drive-menu[open] summary,.drive-menu summary:hover,.drive-pop button:hover { background:var(--surface-sunken); }
-.drive-pop { background:var(--surface); position:absolute; top:calc(100% + 5px); right:0; padding:4px; width:max-content; border:1px solid var(--hairline); border-radius:12px; box-shadow:0 8px 24px #18132220; z-index:10; }
-.drive-pop button { border:0; padding:10px 14px; cursor:pointer; background:transparent; color:var(--err); border-radius:8px; }
 .cell--now { width:100%; min-height:0; padding:16px 19px; }
 .task-head,.task-stats { display:flex; align-items:center; gap:10px; }
 .task-head>svg { color:var(--accent); }
@@ -4561,7 +4555,6 @@ body:has(dialog[open]) { overflow: hidden; }
   .drive-symbol { width:34px; height:34px; }
   .drive-row .btn { padding:0 10px; }
   .drive-row .btn svg { display:none; }
-  .drive-menu summary { width:34px; }
 }
 
 #job-list { display:grid; gap:10px; }
@@ -4639,25 +4632,6 @@ body:has(dialog[open]) { overflow: hidden; }
 .setup-actions { border-top:1px solid var(--hairline); padding-top:14px; }
 .yandex-hint .btn { color:var(--on-accent); text-decoration:none; }
 .drive-name small { display:block; margin-top:2px; }
-.drive-picker-wrap { position:relative; display:inline-flex; align-items:center; max-width:100%; }
-#drive-picker {
-  appearance:none;
-  width:auto;
-  max-width:100%;
-  min-height:32px;
-  min-width:0;
-  padding:2px 28px 2px 2px;
-  border:0;
-  border-radius:8px;
-  color:var(--ink);
-  background:transparent;
-  font:inherit;
-  font-weight:600;
-  cursor:pointer;
-}
-#drive-picker:hover { background:var(--surface-sunken); }
-#drive-picker:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
-.drive-picker-caret { position:absolute; right:5px; width:20px; height:20px; color:var(--accent); pointer-events:none; }
 #job-list { gap:0; border:1px solid var(--hairline); background:var(--surface); border-radius:16px; }
 #job-list:empty { display:none; }
 #job-list .job-row { padding:10px 16px 14px; border:0; border-radius:0; background:transparent; box-shadow:none; }
@@ -5056,8 +5030,6 @@ body:has(dialog[open]) { overflow: hidden; }
         <h1 class="brand-name">Cloud Ferry</h1>
       </a>
       <div class="shell-actions">
-        <button class="btn btn--quiet btn--icon" id="add-drive" type="button" title="Подключить диск" aria-label="Подключить диск" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
-
         <span id="offline-dot" class="offline-dot" title="Нет связи с сервером" hidden><span class="sr-only">Нет связи с сервером</span></span>
         <div id="account-switcher" class="account-switcher" role="group" aria-label="Подключённые аккаунты" hidden></div>
         <button class="settings-button" id="settings-button" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="account-dialog" aria-label="Настройки" title="Настройки" hidden>
@@ -7958,26 +7930,6 @@ function destinationPath() {
   return displayPath(flowDest || state.downloads || (root && root.path) || '/downloads');
 }
 
-/* Главный экран: компактная карточка-вход в панель. Доступ и место живут
-   в панели аккаунта, в карточке — только логин. */
-
-function updateDriveOptions(picker, activeID) {
-  const labels = state.accounts.map(drive => accountLabel(drive));
-  const signature = JSON.stringify(state.accounts.map((drive, i) => [drive.id, labels[i]]));
-  if (picker.dataset.signature !== signature) {
-    const options = state.accounts.map((drive, index) => {
-      const label = labels[index];
-      const duplicate = labels.indexOf(label) !== labels.lastIndexOf(label);
-      const option = new Option(duplicate ? label + ' · ' + (index + 1) : label, drive.id);
-      option.dataset.i18nSkip = '';
-      return option;
-    });
-    picker.replaceChildren(...options);
-    picker.dataset.signature = signature;
-  }
-  picker.value = activeID;
-}
-
 /* Панель аккаунта: статичные узлы, поэтому busy и фокус не теряются при
    каждом обновлении состояния. */
 function renderAccountPanel() {
@@ -8296,8 +8248,6 @@ function render() {
     resetFlowDraft();
   }
   const mode = account ? 'app' : 'empty';
-  const add = $('#add-drive');
-  if (add) add.hidden = true;
   if (homeMode !== mode) {
     homeMode = mode;
     const view = $('#home-view');
@@ -11149,12 +11099,6 @@ async function loadMoreJobFiles(id, trigger) {
 
 /* --- events --------------------------------------------------------------- */
 
-$('#add-drive').addEventListener('click', () => { location.hash = '#/setup'; });
-$('#home-view').addEventListener('change', event => {
-  if (event.target.id !== 'drive-picker') return;
-  activateAccount(event.target.value);
-  render();
-});
 $('#home-view').addEventListener('click', async (event) => {
   const trigger = event.target.closest('button[data-action]');
   if (!trigger) return;
@@ -11259,12 +11203,12 @@ $('#home-view').addEventListener('click', async (event) => {
    фокус на него. Выход из аккаунта живёт только в меню «•••» на главном,
    в панели — проверка доступа и места. */
 document.addEventListener('click', (event) => {
-  for (const menu of document.querySelectorAll('.drive-menu[open], .account-menu[open]')) {
+  for (const menu of document.querySelectorAll('.account-menu[open]')) {
     if (!menu.contains(event.target)) menu.open = false;
   }
 });
 document.addEventListener('keydown', (event) => {
-  const menus = document.querySelectorAll('.drive-menu[open], .account-menu[open]');
+  const menus = document.querySelectorAll('.account-menu[open]');
   if (event.key === 'Escape' && menus.length) {
     for (const menu of menus) {
       menu.open = false;
