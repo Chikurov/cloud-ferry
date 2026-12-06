@@ -15,7 +15,9 @@
   if (forced === 'light' || forced === 'dark') {
     try { localStorage.setItem('cloudferry-theme', forced); } catch (e) { /* ignore */ }
   }
-  if (params.get('shot') || params.has('freeze')) {
+  // Screenshot mode is explicit: a fixture (shot=...) must stay interactive
+  // unless freeze=1 asks for a cursor-free capture.
+  if (params.has('freeze')) {
     document.documentElement.setAttribute('data-shot', params.get('shot') || 'freeze');
   }
 })();
@@ -193,6 +195,24 @@
     'Показаны последние данные': 'Showing the last known data',
     'Повторить': 'Retry',
     'Настройки': 'Settings',
+    'Вход': 'Sign in',
+    '1. Создайте приложение': '1. Create an application',
+    'и укажите доступ': 'and grant access',
+    '2. Скопируйте ID и секрет': '2. Copy the ID and secret',
+    'Скопировать cloud_api:disk.read': 'Copy cloud_api:disk.read',
+    'Скопировать доступ': 'Copy access',
+    'Подключённые аккаунты': 'Connected accounts',
+    'Меню аккаунта': 'Account menu',
+    'Новая загрузка': 'New download',
+    'Без @yandex.ru': 'Without @yandex.ru',
+    'Нужна подписка Яндекс 360': 'Yandex 360 subscription required',
+    'Создать пароль ↗': 'Create password ↗',
+    'Переключить': 'Switch',
+    'Отключить': 'Disconnect',
+    'Подключить ещё аккаунт': 'Connect another account',
+    'Вставьте ID приложения.': 'Enter the app ID.',
+    'Вставьте секрет приложения.': 'Enter the app secret.',
+    'Доступ скопирован.': 'Access copied.',
     'Подключить диск': 'Connect a disk',
     'Выйти из аккаунта?': 'Sign out of your account?',
     'Активное скачивание остановится.': 'Active downloads will stop.',
@@ -776,6 +796,7 @@
 
     /* Серверные ошибки с путями и лимитами. */
     [/^Пропущено: (\d+) · Отличается: (\d+)$/, (match, missing, differ) => `Missing: ${missing} · Different: ${differ}`],
+    [/^Меню аккаунта (.+)$/, (match, name) => `Account menu ${name}`],
     [/^Пропущено: (\d+)$/, (match, missing) => `Missing: ${missing}`],
     [/^Отличается: (\d+)$/, (match, differ) => `Different: ${differ}`],
     [/^Ошибок: (\d+)$/, (match, errors) => `Errors: ${errors}`],
@@ -1095,8 +1116,6 @@
 :root {
   /* сетка: контейнер 720 = 400 (Сейчас + форма) + 16 (gap) + 300 (Хранилище) */
   --container: 720px;
-  --col-main: 400px;
-  --col-side: 300px;
   --gutter: 24px;
   --gap: 16px;
   --pad: 20px;
@@ -1358,132 +1377,10 @@ ul, dl, dd { margin: 0; padding: 0; }
   box-shadow: 0 0 0 3px var(--amber-tint);
 }
 
-/* Аккаунт в шапке: чип + меню. */
-.account { position: relative; }
-.account-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  max-width: 240px;
-  height: 40px;
-  padding: 0 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--r-pill);
-  background: var(--surface-raised);
-  color: var(--ink);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  line-height: 18px;
-  cursor: pointer;
-  transition: background-color var(--duration), border-color var(--duration);
-}
-.account-chip:hover { background: var(--surface-raised); border-color: var(--border-hover); }
-.account-chip > .icon { color: var(--accent); }
-.account-chip-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.account-chip-chev { color: var(--muted); transition: transform var(--duration) var(--ease); }
-.account-chip[aria-expanded="true"] .account-chip-chev { transform: rotate(180deg); }
-.menu {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
-  z-index: 40;
-  display: grid;
-  gap: 4px;
-  width: 300px;
-  max-width: calc(100vw - 24px);
-  padding: 8px;
-  border: 1px solid var(--hairline);
-  border-radius: var(--r-lg);
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-raised);
-}
-.menu-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  height: 40px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: var(--r-sm);
-  background: transparent;
-  color: var(--ink);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  text-align: left;
-  cursor: pointer;
-}
-/* Пункт с подсказкой: название и одна поясняющая строка. */
-.menu-item--stack {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-content: center;
-  gap: 2px;
-  height: auto;
-  min-height: 52px;
-  padding-top: 8px;
-  padding-bottom: 8px;
-}
-.menu-item-note {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--muted);
-  font-size: var(--text-xs);
-  font-weight: 400;
-  line-height: 16px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.menu-item-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.menu-item:hover { background: var(--surface-sunken); }
-.menu-item[aria-busy="true"] { color: var(--muted); cursor: progress; }
-.menu-item[aria-busy="true"]::after {
-  content: "";
-  flex: none;
-  width: 14px;
-  height: 14px;
-  margin-left: auto;
-  border: 2px solid currentColor;
-  border-top-color: transparent;
-  border-radius: 50%;
-  animation: spin .7s linear infinite;
-}
-.menu-item--danger { color: var(--err); }
-.menu-item--danger:hover { background: var(--err-tint); }
-.menu-sep { height: 1px; margin: 4px 8px; background: var(--line); }
 
 /* ── 6. Dashboard and empty state ───────────────────────────────────────── */
 
-/* Два столбца по центру: слева «Сейчас» и «Скачать» (400),
-   справа «Хранилище» (300). До 760 px — одна колонка в порядке чтения. */
-.dashboard {
-  display: grid;
-  flex: 1;
-  grid-template-columns: minmax(0, var(--col-main)) minmax(0, var(--col-side));
-  grid-template-areas:
-    "now storage"
-    "start storage";
-  gap: var(--gap);
-  align-content: start;
-  justify-content: center;
-  margin-top: var(--gap);
-}
-.dashboard > .cell--now { grid-area: now; }
-.dashboard > .cell--start { grid-area: start; }
-.dashboard > .cell--storage { grid-area: storage; align-self: start; }
 .dashboard--empty {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-areas: none;
   align-content: center;
   justify-items: center;
 }
@@ -1753,33 +1650,6 @@ ul, dl, dd { margin: 0; padding: 0; }
   overflow-wrap: anywhere;
 }
 
-/* ── 10. Cell «Скачать»: вход в путь из трёх шагов ─────────────────────── */
-
-.cell--start { align-self: start; }
-.start-body { gap: 16px; }
-.start-note {
-  max-width: 34ch;
-  color: var(--ink-soft);
-  font-size: var(--text-sm);
-  line-height: 20px;
-}
-.start-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  min-width: 0;
-}
-.btn--start { min-width: 128px; }
-.start-hint {
-  min-width: 0;
-  color: var(--muted);
-  font-size: var(--text-xs);
-  line-height: 18px;
-}
-
-.btn--start { height: var(--control-h); }
-
 .now-source {
   margin-top: 8px;
   color: var(--muted);
@@ -1806,81 +1676,6 @@ ul, dl, dd { margin: 0; padding: 0; }
 .now-dest {
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* ── 11. Cell «Хранилище»: категория + две маленькие плитки ────────────── */
-
-.cell--storage { min-height: 0; }
-/* Контейнер категории: если плиток станет больше, прокручивается сам,
-   а не растягивает экран. */
-.storage-list {
-  display: grid;
-  flex: none;
-  gap: 8px;
-  align-content: start;
-  max-height: 180px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding-right: 2px;
-  scrollbar-width: thin;
-}
-.storage-tile {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-  padding: 12px;
-  border: 1px solid var(--hairline);
-  border-radius: var(--r-control);
-  background: var(--surface-raised);
-}
-/* Одна сетка на плитку: иконка, название, значение справа — по одной
-   базовой линии; полоса занимает всю ширину. */
-.storage-tile-head {
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-}
-.storage-tile-icon { display: grid; align-self: center; place-items: center; color: var(--muted); }
-.storage-tile-label {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--ink);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  line-height: 18px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.storage-tile-value {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--muted);
-  font-size: var(--text-xs);
-  line-height: 18px;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.storage-tile-value strong {
-  color: var(--ink);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  line-height: 18px;
-  letter-spacing: -.01em;
-}
-/* Подпись под полосой: сколько свободно. Одна строка на обеих плитках. */
-.storage-tile-note {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--muted);
-  font-size: var(--text-xs);
-  line-height: 18px;
-  font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1929,8 +1724,6 @@ ul, dl, dd { margin: 0; padding: 0; }
   width: 100%;
   max-width: 520px;
   padding: 24px;
-  border: 1px solid var(--hairline);
-  border-radius: var(--r-cell);
   background: var(--surface-raised);
   box-shadow: var(--shadow-raised);
 }
@@ -1946,36 +1739,6 @@ ul, dl, dd { margin: 0; padding: 0; }
 }
 .setup-fields { display: grid; gap: 12px; }
 .setup-form { display: grid; gap: 12px; }
-/* Переключатель способа входа: два равноправных сегмента, видны сразу. */
-.method-switch {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-.method-option {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 44px;
-  padding: 8px 12px;
-  border: 1px solid var(--border-control);
-  border-radius: var(--r-control);
-  background: var(--surface-raised);
-  color: var(--ink-soft);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  line-height: 18px;
-  text-align: center;
-  cursor: pointer;
-  transition: color var(--duration), background-color var(--duration), border-color var(--duration);
-}
-.method-option:hover { color: var(--ink); border-color: var(--accent); }
-.method-option[aria-checked="true"] {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent);
-  box-shadow: none;
-}
 /* Яндекс-вход — основной способ: занимает всю строку над двумя запасными. */
 /* Вход через Яндекс: панель с кодом подтверждения. */
 .yandex-intro { display: grid; gap: 12px; justify-items: start; }
@@ -2173,15 +1936,15 @@ ul, dl, dd { margin: 0; padding: 0; }
 
 /* ── 13. Controls ───────────────────────────────────────────────────────── */
 
-.control { display: grid; gap: 8px; min-width: 0; }
+.control { display: grid; gap: 6px; min-width: 0; }
 .control-label {
   padding-left: 2px;
-  color: var(--muted);
+  color: var(--ink-soft);
   font-size: var(--text-xs);
   font-weight: 600;
-  line-height: 16px;
-  letter-spacing: .04em;
-  text-transform: uppercase;
+  line-height: 18px;
+  letter-spacing: 0;
+  text-transform: none;
 }
 /* Поля: 14/20 на десктопе, 16/20 на мобильном (без зума iOS); высота
    совпадает с кнопками, placeholder одинаковый во всех контролах.
@@ -2213,6 +1976,15 @@ input:focus, select:focus, textarea:focus {
   background-color: var(--surface-raised);
 }
 .control-error { margin: 0; color: var(--amber); font-size: var(--text-xs); line-height: 18px; }
+.alert {
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  font-size: var(--text-xs);
+  line-height: 18px;
+}
+.alert--error { border-color: var(--amber-border); background: var(--amber-tint); color: var(--amber); }
+.alert--inline { padding: 0; border: 0; background: transparent; }
 .control.has-error input,
 .control.has-error select,
 .control.has-error textarea {
@@ -2222,16 +1994,6 @@ input:focus, select:focus, textarea:focus {
 .control.has-error input:focus,
 .control.has-error select:focus,
 .control.has-error textarea:focus { box-shadow: 0 0 0 3px var(--amber-tint); }
-.form-error {
-  margin: 0;
-  padding: 8px 12px;
-  border: 1px solid var(--amber-border);
-  border-radius: var(--r-sm);
-  background: var(--amber-tint);
-  color: var(--amber);
-  font-size: var(--text-xs);
-  line-height: 18px;
-}
 
 /* ── 14. Buttons ────────────────────────────────────────────────────────── */
 
@@ -2981,7 +2743,7 @@ input:focus, select:focus, textarea:focus {
 .toast {
   display: grid;
   grid-template-columns: 24px minmax(0, 1fr) auto;
-  align-items: start;
+  align-items: center;
   gap: 12px;
   padding: 12px;
   border: 1px solid var(--hairline);
@@ -3000,7 +2762,6 @@ input:focus, select:focus, textarea:focus {
   place-items: center;
   width: 24px;
   height: 24px;
-  margin-top: 1px;
   border-radius: 50%;
   background: var(--surface-sunken);
   color: var(--ink-soft);
@@ -3032,10 +2793,6 @@ input:focus, select:focus, textarea:focus {
 /* ── 17. Focus and busy states ──────────────────────────────────────────── */
 
 .btn:focus-visible,
-.account-chip:focus-visible,
-.menu-item:focus-visible,
-.method-option:focus-visible,
-.theme-choice-option:focus-visible,
 .token-help-toggle:focus-visible,
 .field-action:focus-visible,
 .brand:focus-visible,
@@ -3051,7 +2808,7 @@ input:focus, select:focus, textarea:focus {
   outline-offset: 4px;
   border-radius: var(--r-xs);
 }
-.btn--danger:focus-visible, .menu-item--danger:focus-visible { outline-color: var(--err); }
+.btn--danger:focus-visible { outline-color: var(--err); }
 .btn[aria-busy="true"],
 .btn[aria-busy="true"]:disabled {
   color: transparent;
@@ -3083,31 +2840,13 @@ body:has(dialog[open]) { overflow: hidden; }
   .btn--sm,
   .btn--icon,
   .btn--link,
-  .toast-close,
-  .menu-item,
-  .account-chip,
-  .method-option { min-height: 44px; }
+  .toast-close { min-height: 44px; }
   .btn--sm { height: 44px; }
   .btn--icon { width: 44px; min-width: 44px; height: 44px; }
   .btn--link { padding: 0 4px; }
   .toast-close { width: 44px; height: 44px; }
-  .menu-item { height: 44px; }
-  .menu-item--stack { height: auto; }
-  .account-chip { height: 44px; }
   .folder-expand { min-width: 44px; min-height: 44px; }
   .folder-files-toggle { min-width: 44px; min-height: 44px; }
-}
-
-@media (max-width: 760px) {
-  /* Одна колонка в порядке чтения: Сейчас → Скачать → Хранилище. */
-  .dashboard {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas:
-      "now"
-      "start"
-      "storage";
-  }
-  .dashboard > .cell--storage { align-self: stretch; }
 }
 
 @media (max-width: 700px) {
@@ -3120,8 +2859,6 @@ body:has(dialog[open]) { overflow: hidden; }
 @media (max-width: 480px) {
   :root { --gutter: 16px; --gap: 12px; }
   .shell-head { height: 56px; padding: 0 12px; }
-  .account-chip { max-width: 178px; padding: 0 10px; font-size: var(--text-xs); }
-  .account-chip-chev { width: 14px; height: 14px; }
   .plus-tile { width: 100%; min-height: 176px; padding: 20px; }
   .plus-icon { width: 56px; height: 56px; }
   .plus-icon .icon { width: 24px; height: 24px; }
@@ -3185,21 +2922,6 @@ body:has(dialog[open]) { overflow: hidden; }
    серверное место живёт в шаге назначения и в самой панели. Загрузка —
    скелет оболочки, офлайн — полоса, устаревшее число — приглушённое. */
 
-.dashboard {
-  grid-template-areas:
-    "now account"
-    "start account";
-}
-/* Пустое состояние остаётся одной центрированной плиткой: общий .dashboard
-   ниже по файлу не должен вернуть ему две колонки. */
-.dashboard--empty {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-areas: none;
-  align-content: center;
-  justify-items: center;
-}
-.dashboard > .cell--account { grid-area: account; align-self: start; }
-.cell--account { min-height: 0; }
 .dashboard--boot { pointer-events: none; }
 
 .btn--block { width: 100%; }
@@ -3214,7 +2936,7 @@ body:has(dialog[open]) { overflow: hidden; }
 .account-body {
   display: grid;
   flex: 1;
-  gap: 10px;
+  gap: 6px;
   min-height: 0;
   padding: 0 16px 12px;
   overflow-y: auto;
@@ -3236,12 +2958,6 @@ body:has(dialog[open]) { overflow: hidden; }
 .account-fact:last-child { padding-bottom: 0; border-bottom: 0; }
 .account-fact dt {
   flex: none;
-  color: var(--muted);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  line-height: 18px;
-  letter-spacing: .03em;
-  text-transform: uppercase;
 }
 .account-fact dd {
   min-width: 0;
@@ -3280,6 +2996,7 @@ body:has(dialog[open]) { overflow: hidden; }
 .account-meter-title,
 .account-server-title {
   min-width: 0;
+  margin: 0;
   color: var(--ink);
   font-size: var(--text-sm);
   font-weight: 600;
@@ -3325,12 +3042,8 @@ body:has(dialog[open]) { overflow: hidden; }
 .account-probe-result--ok { background: var(--ok-tint); color: var(--ok); }
 .account-probe-result--error { background: var(--amber-tint); color: var(--amber); }
 .account-probe-result--busy { background: var(--accent-soft); color: var(--accent); }
-.account-theme { display:grid; gap:8px; padding:10px 12px; border:1px solid var(--hairline); border-radius:var(--r-control); background:var(--surface-raised); }
-.account-theme-title { color:var(--ink); font-size:var(--text-sm); font-weight:600; line-height:18px; }
-.theme-choice { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
-.theme-choice-option { min-height:38px; padding:4px 10px; border:1px solid var(--border-control); border-radius:var(--r-sm); background:var(--surface-raised); color:var(--ink-soft); font-size:var(--text-sm); font-weight:500; line-height:18px; cursor:pointer; }
-.theme-choice-option:hover { border-color:var(--accent); color:var(--ink); }
-.theme-choice-option[aria-pressed="true"] { border-color:var(--accent); background:var(--accent-soft); color:var(--accent); }
+.account-theme { display:grid; gap:5px; padding:8px 12px; border:1px solid var(--hairline); border-radius:var(--r-control); background:var(--surface-raised); }
+.account-theme-title { margin:0; color:var(--ink); font-size:var(--text-sm); font-weight:600; line-height:18px; }
 
 /* П4: офлайн — полоса в потоке под шапкой. Она не перекрывает ячейки и не
    переводит фокус: данные остаются последними известными. */
@@ -3404,13 +3117,6 @@ body:has(dialog[open]) { overflow: hidden; }
 }
 
 @media (max-width: 760px) {
-  .dashboard {
-    grid-template-areas:
-      "now"
-      "start"
-      "account";
-  }
-  .dashboard > .cell--account { align-self: stretch; }
   .setup .offline-bar { width: 100%; }
 }
 
@@ -3464,7 +3170,6 @@ body:has(dialog[open]) { overflow: hidden; }
   flex: none;
   padding: 20px 20px 12px;
 }
-.flow-head .modal-title { padding-right: 44px; }
 .flow-head .modal-kicker {
   margin: 0 0 4px;
   color: var(--accent);
@@ -3592,18 +3297,6 @@ body:has(dialog[open]) { overflow: hidden; }
 .folder-new .icon { width: 16px; height: 16px; }
 .folder-create { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; margin-top: 8px; }
 .folder-create-field { flex: 1 1 160px; min-width: 0; }
-.folder-create-field input {
-  width: 100%;
-  height: 44px;
-  padding: 0 12px;
-  border: 1px solid var(--border-control);
-  border-radius: var(--r-control);
-  background: var(--surface-raised);
-  color: var(--ink);
-  font: var(--text-md)/20px var(--font);
-  outline: none;
-}
-.folder-create-field input:focus { border-color: var(--focus); box-shadow: 0 0 0 3px var(--focus-ring); }
 .folder-create-field input[aria-invalid="true"] { border-color: var(--amber); }
 .folder-create-actions { display: flex; gap: 8px; }
 .folder-create .btn { height: 44px; }
@@ -4182,7 +3875,7 @@ body:has(dialog[open]) { overflow: hidden; }
    представление, остальное — тихие действия. */
 
 .flow-head { padding: 18px 20px 12px; border-bottom: 1px solid var(--hairline); }
-.flow-head .modal-title { font-size: var(--text-2xl); letter-spacing: -.02em; }
+.flow-head .modal-title { padding-right: 44px; }
 .flow-content { padding-top: 12px; }
 
 .flow-step-head {
@@ -4504,24 +4197,14 @@ body:has(dialog[open]) { overflow: hidden; }
 .brand { gap:10px; padding:0; }
 .brand-name { font-size:21px; letter-spacing:-.045em; }
 .logo { width:36px; height:36px; background:var(--accent); color:var(--on-accent); border-radius:12px; }
-.account-chip { width:40px; justify-content:center; padding:0; background:var(--surface); }
 /* Переключатель темы: иконка показывает текущую тему, aria-pressed —
    состояние для скринридера. */
 #home-view { display:flex; flex-direction:column; align-items:stretch; justify-content:flex-start; gap:12px; margin-top:18px; }
 .drive-row,.cell--now { background:var(--surface); border:1px solid var(--hairline); border-radius:18px; box-shadow:0 2px 5px #10062006; }
 .drive-row { display:flex; align-items:center; gap:12px; padding:17px; }
-.drive-symbol { display:grid; place-items:center; width:44px; height:44px; border-radius:14px; color:var(--accent); background:var(--accent-soft); flex:none; }
-.drive-symbol svg { width:25px; height:25px; }
-.drive-name { flex:1; min-width:0; }
-.drive-name h2,.task-head h2 { font-size:16px; font-weight:600; line-height:1.35; letter-spacing:-.02em; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-.drive-name small,.task-stats { color:var(--muted); font-size:13px; }
+.task-head h2 { font-size:16px; font-weight:600; line-height:1.35; letter-spacing:-.02em; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.task-stats { color:var(--muted); font-size:13px; }
 .btn--primary { --spin: var(--on-accent); color:var(--on-accent); background:var(--accent); }
-.drive-menu { position:relative; }
-.drive-menu summary { list-style:none; cursor:pointer; width:40px; height:44px; display:grid; place-items:center; font-size:14px; letter-spacing:1px; color:var(--muted); border-radius:10px; }
-.drive-menu summary::-webkit-details-marker { display:none; }
-.drive-menu[open] summary,.drive-menu summary:hover,.drive-pop button:hover { background:var(--surface-sunken); }
-.drive-pop { background:var(--surface); position:absolute; top:calc(100% + 5px); right:0; padding:4px; width:max-content; border:1px solid var(--hairline); border-radius:12px; box-shadow:0 8px 24px #18132220; z-index:10; }
-.drive-pop button { border:0; padding:10px 14px; cursor:pointer; background:transparent; color:var(--err); border-radius:8px; }
 .cell--now { width:100%; min-height:0; padding:16px 19px; }
 .task-head,.task-stats { display:flex; align-items:center; gap:10px; }
 .task-head>svg { color:var(--accent); }
@@ -4539,10 +4222,8 @@ body:has(dialog[open]) { overflow: hidden; }
 .toasts--flow { top:auto; bottom:calc(84px + env(safe-area-inset-bottom)); right:12px; left:auto; transform:none; }
 @media(max-width:480px) {
   .drive-row { padding:10px; gap:7px; }
-  .drive-symbol { width:34px; height:34px; }
   .drive-row .btn { padding:0 10px; }
   .drive-row .btn svg { display:none; }
-  .drive-menu summary { width:34px; }
 }
 
 #job-list { display:grid; gap:10px; }
@@ -4619,27 +4300,7 @@ body:has(dialog[open]) { overflow: hidden; }
 .setup-hint:empty, .job-error:empty { display:none; }
 .setup-actions { border-top:1px solid var(--hairline); padding-top:14px; }
 .yandex-hint .btn { color:var(--on-accent); text-decoration:none; }
-.drive-name small { display:block; margin-top:2px; }
-.drive-picker-wrap { position:relative; display:inline-flex; align-items:center; max-width:100%; }
-#drive-picker {
-  appearance:none;
-  width:auto;
-  max-width:100%;
-  min-height:32px;
-  min-width:0;
-  padding:2px 28px 2px 2px;
-  border:0;
-  border-radius:8px;
-  color:var(--ink);
-  background:transparent;
-  font:inherit;
-  font-weight:600;
-  cursor:pointer;
-}
-#drive-picker:hover { background:var(--surface-sunken); }
-#drive-picker:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
-.drive-picker-caret { position:absolute; right:5px; width:20px; height:20px; color:var(--accent); pointer-events:none; }
-#job-list { gap:0; border:1px solid var(--hairline); background:var(--surface); border-radius:16px; }
+#job-list { gap:0; background:var(--surface); }
 #job-list:empty { display:none; }
 #job-list .job-row { padding:10px 16px 14px; border:0; border-radius:0; background:transparent; box-shadow:none; }
 #job-list .job-row + .job-row { border-top:1px solid var(--hairline); }
@@ -4678,6 +4339,372 @@ body:has(dialog[open]) { overflow: hidden; }
 [hidden] { display:none !important; }
 
 .boot-drive { margin-top:18px; min-height:78px; }
+
+/* ── Account switcher in the header ─────────────────────────────────────── */
+.account-switcher {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: visible;
+}
+.account-pill {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: none;
+  height: 42px;
+  padding: 0 4px 0 5px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.account-pill.is-active {
+  border-color: color-mix(in srgb, var(--accent) 48%, var(--hairline));
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
+}
+.account-pill:not(.is-active) { opacity: .82; }
+.account-select {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.account-avatar {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 10px;
+  font-weight: 800;
+}
+.account-pill:not(.is-active) .account-avatar {
+  background: color-mix(in srgb, var(--accent) 48%, var(--surface));
+  color: var(--ink);
+}
+.account-name {
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1;
+}
+.account-exit {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--hairline);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.account-exit:hover { border-color: var(--border-control-hover); background: var(--surface-sunken); color: var(--ink); }
+.account-exit:focus-visible { border-color: var(--focus); }
+.account-exit .icon { width: 14px; height: 14px; }
+.settings-button { flex: none; }
+.account-select:focus-visible, .account-exit:focus-visible, .downloads-add:focus-visible, .home-start:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* ── Dashboard: downloads list and empty action ─────────────────────────── */
+.downloads { width: min(560px, 100%); margin: 34px auto 0; }
+.downloads-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.downloads-add { flex: none; }
+.home-empty {
+  min-height: 330px;
+  padding: 30px 0;
+}
+.home-start {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  box-shadow: 0 12px 30px rgba(0,0,0,.12), 0 0 0 8px color-mix(in srgb, var(--accent) 5%, transparent);
+}
+.home-start .icon { width: 18px; height: 18px; }
+#job-list {
+  width: 100%;
+  gap: 0;
+  margin-top: 0;
+  overflow: hidden;
+  background: var(--surface);
+}
+#job-list[hidden], #job-list:empty { display: none; }
+#job-list .job-row {
+  padding: 10px 16px 14px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+#job-list .job-row + .job-row { border-top: 1px solid var(--hairline); }
+#cell-now { margin-top: 0; }
+@media (max-width: 620px) {
+  .account-name { max-width: 68px; }
+  .downloads { width: 100%; }
+  .home-empty { min-height: 260px; }
+}
+
+/* ── Setup: compact auth card ───────────────────────────────────────────── */
+.setup { gap: 18px; }
+.setup-card { max-width: 500px; padding: 26px 28px 22px; gap: 0; }
+#setup-body { gap: 0; }
+.setup-title { font-size: 24px; line-height: 1.15; font-weight: 700; letter-spacing: -.04em; }
+.method-switch { margin-top: 20px; }
+.setup-fields { margin-top: 16px; }
+.yandex-intro { gap: 16px; margin-top: 0; }
+.setup-step { display: grid; gap: 4px; width: 100%; }
+.setup-step-title { color: var(--ink); font-size: 13px; font-weight: 650; line-height: 1.4; }
+.setup-step .note { margin: 0; font-size: 12px; line-height: 1.6; }
+.setup-step .note a { text-decoration: underline; text-underline-offset: 3px; }
+.scope-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 5px;
+  padding: 5px 7px 5px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 9px;
+  background: var(--surface-sunken);
+}
+.scope { color: var(--ink-soft); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.scope-copy {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  color: var(--accent);
+  cursor: pointer;
+  flex: none;
+}
+.scope-copy:hover { background: var(--accent-soft); }
+.scope-copy .icon { width: 14px; height: 14px; }
+.setup-step .control { margin-top: 9px; gap: 6px; }
+.webdav-help {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 2px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.webdav-help a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+.setup-actions { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--hairline); }
+.setup-actions .btn { min-height: 44px; font-size: var(--text-sm); }
+.setup-actions .btn--primary { padding-inline: 18px; }
+@media (max-width: 560px) {
+  .setup-card { padding: 22px 18px 18px; }
+  .setup-actions .btn--primary { padding-inline: 14px; }
+}
+
+/* Compact task rows: size, details and state share one line. */
+@media (min-width: 0px) {
+  #job-list .job-row .task-stats { gap: 8px; justify-content: flex-start; }
+  #job-list .job-row .task-size { flex: none; }
+  #job-list .job-row .task-state { margin-left: auto; text-align: right; }
+  #job-list .job-row .job-files-toggle { flex: none; min-height: 0; padding: 0; font-size: 11px; }
+  #job-list .job-row .job-files-toggle .icon { width: 14px; height: 14px; }
+}
+
+/* One shared segmented control for auth methods, theme and language. */
+.segmented {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+  background: var(--surface-sunken);
+}
+.segmented-option {
+  min-height: 40px;
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+  cursor: pointer;
+}
+.segmented-option:hover { border-color: var(--border-control); color: var(--ink); }
+.segmented-option[aria-checked="true"],
+.segmented-option[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--hairline));
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  color: var(--ink);
+}
+.segmented-option:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+.account-add { flex: none; }
+
+@media (max-width: 560px) {
+  /* Keep the header readable: the mark remains, the wordmark is redundant. */
+  #app-view .brand-name { display: none; }
+  #app-view .brand { gap: 0; }
+}
+
+/* Settings variant A: flat account information and compact preferences. */
+.account-body { gap: 0; }
+.account-facts {
+  gap: 8px;
+  padding-bottom: 10px;
+}
+.account-fact { padding-bottom: 0; border-bottom: 0; }
+.account-meter,
+.account-server {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 10px 0;
+}
+.account-meter { padding-top: 12px; }
+.account-server { padding-top: 8px; }
+.account-preferences {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+}
+.account-theme {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.account-theme-title { margin: 0; font-size: 14px; font-weight: 500; }
+.segmented--compact {
+  display: inline-flex;
+  justify-self: end;
+  gap: 2px;
+  padding: 2px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--surface-sunken);
+}
+.segmented--compact .segmented-option {
+  min-height: 30px;
+  padding: 2px 9px;
+  border: 0;
+  border-radius: 7px;
+  font-size: 11px;
+}
+@media (max-width: 640px) {
+  .account-theme { grid-template-columns: minmax(0, 1fr); align-items: start; gap: 8px; }
+  .segmented--compact {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    justify-self: stretch;
+  }
+  .segmented--compact .segmented-option { min-height: 40px; font-size: 12px; }
+}
+
+
+/* Shared button geometry for the standardized controls. */
+.btn--outline {
+  border-color: var(--border-control);
+  background: transparent;
+  color: var(--muted);
+}
+.btn--outline:hover { border-color: var(--border-control-hover); background: var(--surface-sunken); color: var(--ink); }
+.btn--circle, .btn--pill { border-radius: 999px; }
+.btn--lg { min-height: 48px; padding-inline: 20px; font-size: var(--text-sm); }
+#job-list .job-row .task-head { margin-bottom: 6px; }
+
+
+/* Shared type roles. */
+.title-page {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(22px, 3.5vw, 24px);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -.04em;
+}
+.title-modal {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 26px;
+  letter-spacing: -.02em;
+}
+.title-section {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 18px;
+  letter-spacing: 0;
+}
+.label-meta {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+
+/* Shared surface/menu/empty-state hooks. */
+.surface-card { border: 1px solid var(--hairline); border-radius: var(--r-cell); }
+.empty-state { display: flex; align-items: center; justify-content: center; }
+
+@media (pointer: coarse) {
+  .segmented-option { min-height: 44px; }
+}
+
+
+.shell-actions .btn--outline { border-color: var(--hairline); }
+@media (pointer: coarse) {
+  .segmented--compact .segmented-option { min-height: 44px; }
+  .account-pill { height: 44px; }
+}
+@media (max-width: 560px) {
+  .account-name { max-width: 48px; }
+}
+
+@media (max-width: 420px) {
+  .account-name { display: none; }
+}
+
+@media (pointer: coarse) {
+  .account-exit { width: 44px; height: 44px; }
+}
 
 </style>
 </head>
@@ -4730,14 +4757,10 @@ body:has(dialog[open]) { overflow: hidden; }
       </span>
       <span>Cloud Ferry</span>
     </div>
-    <div class="setup-lang" role="group" aria-label="Язык интерфейса">
-      <button class="btn btn--quiet btn--sm" type="button" data-lang-value="ru" aria-pressed="true">Русский</button>
-      <button class="btn btn--quiet btn--sm" type="button" data-lang-value="en" aria-pressed="false">English</button>
-    </div>
 
-    <div class="setup-card">
+    <div class="setup-card surface-card">
       <div id="setup-body"></div>
-      <p class="setup-hint" id="setup-error" role="alert"></p>
+      <p class="setup-hint alert alert--inline alert--error" id="setup-error" role="alert"></p>
       <div class="setup-actions" id="setup-actions">
         <button class="btn btn--secondary" id="setup-back" type="button">Отмена</button>
         <p class="setup-status" id="setup-status" role="status" aria-live="polite"></p>
@@ -4748,21 +4771,21 @@ body:has(dialog[open]) { overflow: hidden; }
 
   <div id="app-view" class="shell" hidden>
     <header class="shell-head">
-      <a class="brand" href="#/">
+      <a class="brand" href="#/" aria-label="Cloud Ferry">
         <span class="logo" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7.2 18a4.2 4.2 0 0 1-.4-8.38A5.6 5.6 0 0 1 17.6 10.6 3.7 3.7 0 0 1 17 18H7.2Z"/></svg>
         </span>
         <h1 class="brand-name">Cloud Ferry</h1>
       </a>
       <div class="shell-actions">
-        <button class="btn btn--quiet btn--icon" id="add-drive" type="button" title="Подключить диск" aria-label="Подключить диск" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
-
         <span id="offline-dot" class="offline-dot" title="Нет связи с сервером" hidden><span class="sr-only">Нет связи с сервером</span></span>
-        <div class="account" id="account-wrap" hidden>
-          <button class="account-chip" id="account-chip" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="account-dialog">
-            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 7h8m4 0h4M4 17h3m4 0h9"/><circle cx="14" cy="7" r="2.5"/><circle cx="9" cy="17" r="2.5"/></svg><span class="sr-only">Настройки</span>
-          </button>
-        </div>
+        <button class="account-add btn btn--outline btn--icon btn--circle" id="add-account" type="button" aria-label="Подключить ещё аккаунт" title="Подключить ещё аккаунт" hidden>
+          <svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M12 6v12M6 12h12"/></svg>
+        </button>
+        <div id="account-switcher" class="account-switcher" role="group" aria-label="Подключённые аккаунты" hidden></div>
+        <button class="settings-button btn btn--outline btn--icon btn--circle" id="settings-button" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="account-dialog" aria-label="Настройки" title="Настройки" hidden>
+          <svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.86 2.86-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V21h-4v-.08A1.7 1.7 0 0 0 9 19.36a1.7 1.7 0 0 0-1.88.34l-.06.06-2.86-2.86.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3v-4h.08A1.7 1.7 0 0 0 4.64 9a1.7 1.7 0 0 0-.34-1.88l-.06-.06L7.1 4.2l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1.03-1.56V3h4v.08A1.7 1.7 0 0 0 15 4.64a1.7 1.7 0 0 0 1.88-.34l.06-.06 2.86 2.86-.06.06A1.7 1.7 0 0 0 19.4 9a1.7 1.7 0 0 0 1.56 1.03H21v4h-.08A1.7 1.7 0 0 0 19.4 15Z"/></svg>
+        </button>
       </div>
     </header>
 
@@ -4779,7 +4802,7 @@ body:has(dialog[open]) { overflow: hidden; }
        строки flex-каркаса, прокручивается только тело (flow v3). -->
   <dialog id="folder-dialog" class="modal modal--flow" aria-labelledby="flow-title">
     <div class="flow-head" id="flow-head">
-      <h2 class="modal-title" id="flow-title" tabindex="-1">Новое скачивание</h2>
+      <h2 class="modal-title title-modal" id="flow-title" tabindex="-1">Новое скачивание</h2>
       <button class="btn btn--ghost btn--icon flow-close" type="button" data-dialog-close aria-label="Закрыть">
         <svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m6.5 6.5 11 11m0-11-11 11"/></svg>
       </button>
@@ -4802,7 +4825,7 @@ body:has(dialog[open]) { overflow: hidden; }
           </button>
         </div>
         <form class="folder-create" id="folder-create-panel" novalidate hidden>
-          <div class="folder-create-field">
+          <div class="control folder-create-field">
             <input id="folder-new-name" name="folderName" type="text" placeholder="Название папки" aria-label="Название папки" autocomplete="off" spellcheck="false" autocapitalize="none" maxlength="255">
           </div>
           <div class="folder-create-actions">
@@ -4835,7 +4858,7 @@ body:has(dialog[open]) { overflow: hidden; }
 
       <section class="flow-step" id="flow-step-3" data-flow-step="3" aria-labelledby="flow-title" hidden>
         <div class="review-body" id="review-body"></div>
-        <p class="form-error flow-inline-error" id="review-error" role="alert" tabindex="-1" hidden></p>
+        <p class="alert alert--error flow-inline-error" id="review-error" role="alert" tabindex="-1" hidden></p>
       </section>
     </div>
 
@@ -4856,10 +4879,10 @@ body:has(dialog[open]) { overflow: hidden; }
 
   <dialog id="exit-dialog" class="modal modal--confirm" aria-labelledby="exit-title" aria-describedby="exit-text">
     <div class="modal-head">
-      <h2 class="modal-title" id="exit-title" tabindex="-1">Выйти из аккаунта?</h2>
+      <h2 class="modal-title title-modal" id="exit-title" tabindex="-1">Выйти из аккаунта?</h2>
     </div>
     <p class="modal-text" id="exit-text">Активное скачивание остановится.</p>
-    <p class="form-error modal-error" id="exit-error" role="alert" hidden></p>
+    <p class="alert alert--error modal-error" id="exit-error" role="alert" hidden></p>
     <div class="modal-actions modal-actions--end">
       <button class="btn btn--secondary" type="button" data-dialog-close>Остаться</button>
       <button class="btn btn--danger" type="button" id="exit-confirm">Выйти</button>
@@ -4873,7 +4896,7 @@ body:has(dialog[open]) { overflow: hidden; }
   <dialog id="account-dialog" class="modal modal--account" role="dialog" aria-modal="true" aria-labelledby="account-title">
     <div class="modal-head">
       <div class="modal-heading">
-        <h2 class="modal-title" id="account-title" tabindex="-1">Настройки</h2>
+        <h2 class="modal-title title-modal" id="account-title" tabindex="-1">Настройки</h2>
       </div>
       <button class="btn btn--ghost btn--icon" type="button" data-dialog-close aria-label="Закрыть">
         <svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m6.5 6.5 11 11m0-11-11 11"/></svg>
@@ -4883,11 +4906,11 @@ body:has(dialog[open]) { overflow: hidden; }
     <div class="account-body">
       <dl class="account-facts">
         <div class="account-fact">
-          <dt>Логин</dt>
+          <dt class="label-meta">Логин</dt>
           <dd id="account-login">—</dd>
         </div>
         <div class="account-fact">
-          <dt>Доступ</dt>
+          <dt class="label-meta">Доступ</dt>
           <dd class="account-access">
             <span id="account-status"></span>
             <button class="btn btn--link" type="button" id="account-probe" hidden>Проверить</button>
@@ -4898,7 +4921,7 @@ body:has(dialog[open]) { overflow: hidden; }
 
       <section class="account-meter" aria-labelledby="account-disk-title">
         <div class="account-meter-head">
-          <h3 class="account-meter-title" id="account-disk-title">Занято на Яндекс Диске</h3>
+          <h3 class="account-meter-title title-section" id="account-disk-title">Занято на Яндекс Диске</h3>
           <span class="account-meter-value" id="account-disk-value">—</span>
         </div>
         <span class="meter-bar" aria-hidden="true"><i id="account-disk-bar"></i></span>
@@ -4907,7 +4930,7 @@ body:has(dialog[open]) { overflow: hidden; }
 
       <section class="account-server" aria-labelledby="account-server-title">
         <div class="account-server-head">
-          <h3 class="account-server-title" id="account-server-title">Свободно на Umbrel</h3>
+          <h3 class="account-server-title title-section" id="account-server-title">Свободно на Umbrel</h3>
           <span class="account-server-value" id="account-server-value">—</span>
         </div>
         <div class="account-server-foot">
@@ -4918,21 +4941,23 @@ body:has(dialog[open]) { overflow: hidden; }
 
       <p class="account-probe-result" id="account-probe-result" role="status" aria-live="polite" hidden></p>
 
-      <section class="account-theme" aria-labelledby="account-theme-title">
-        <h3 class="account-theme-title" id="account-theme-title">Тема</h3>
-        <div class="theme-choice" role="group" aria-label="Тема оформления">
-          <button class="theme-choice-option js-theme-set" type="button" data-theme-value="light" aria-pressed="false">Светлая</button>
-          <button class="theme-choice-option js-theme-set" type="button" data-theme-value="dark" aria-pressed="false">Тёмная</button>
-        </div>
-      </section>
+      <div class="account-preferences">
+        <section class="account-theme" aria-labelledby="account-theme-title">
+          <h3 class="account-theme-title title-section" id="account-theme-title">Тема</h3>
+          <div class="segmented segmented--compact" role="group" aria-label="Тема оформления">
+            <button class="segmented-option js-theme-set" type="button" data-theme-value="light" aria-pressed="false">Светлая</button>
+            <button class="segmented-option js-theme-set" type="button" data-theme-value="dark" aria-pressed="false">Тёмная</button>
+          </div>
+        </section>
 
-      <section class="account-theme" aria-labelledby="account-language-title">
-        <h3 class="account-theme-title" id="account-language-title">Язык</h3>
-        <div class="theme-choice" role="group" aria-label="Язык интерфейса">
-          <button class="theme-choice-option" type="button" data-lang-value="ru" aria-pressed="true">Русский</button>
-          <button class="theme-choice-option" type="button" data-lang-value="en" aria-pressed="false">English</button>
-        </div>
-      </section>
+        <section class="account-theme" aria-labelledby="account-language-title">
+          <h3 class="account-theme-title title-section" id="account-language-title">Язык</h3>
+          <div class="segmented segmented--compact" role="group" aria-label="Язык интерфейса">
+            <button class="segmented-option" type="button" data-lang-value="ru" aria-pressed="true">Русский</button>
+            <button class="segmented-option" type="button" data-lang-value="en" aria-pressed="false">English</button>
+          </div>
+        </section>
+      </div>
     </div>
   </dialog>
 
@@ -5182,27 +5207,26 @@ function availableMethods() {
 function methodSwitch() {
   const options = availableMethods().map((method) => {
     const active = wizard.method === method;
-    return `<button class="method-option" type="button" role="radio" id="method-${method}" data-method="${method}" aria-checked="${active ? 'true' : 'false'}" tabindex="${active ? '0' : '-1'}">${escapeHtml(SETUP_METHODS[method])}</button>`;
+    return `<button class="segmented-option method-option" type="button" role="radio" id="method-${method}" data-method="${method}" aria-checked="${active ? 'true' : 'false'}" tabindex="${active ? '0' : '-1'}">${escapeHtml(SETUP_METHODS[method])}</button>`;
   }).join('');
-  return `<div class="method-switch" role="radiogroup" aria-label="Способ входа">${options}</div>`;
+  return `<div class="segmented method-switch" role="radiogroup" aria-label="Способ входа">${options}</div>`;
 }
 
 function loginFields() {
   return `
     <form class="setup-form" id="setup-form" novalidate autocomplete="on">
+      <p class="webdav-help"><span>Нужна подписка Яндекс 360</span><span aria-hidden="true">·</span><a href="https://id.yandex.ru/security/app-passwords" target="_blank" rel="noreferrer">Создать пароль ↗</a></p>
       <div class="control">
-        <label class="control-label" for="f-user">Логин без @yandex.ru</label>
-        <input id="f-user" name="username" type="text" autocomplete="username" inputmode="text" spellcheck="false" autocapitalize="none" autocorrect="off" placeholder="Например, ivan.petrov" value="${setupFieldValue('user')}">
+        <label class="control-label" for="f-user">Логин</label>
+        <input id="f-user" name="username" type="text" autocomplete="username" inputmode="text" spellcheck="false" autocapitalize="none" autocorrect="off" placeholder="Без @yandex.ru" value="${setupFieldValue('user')}">
       </div>
       <div class="control">
         <label class="control-label" for="f-pass">Пароль приложения</label>
         <div class="field-with-action">
-          <input id="f-pass" name="password" type="password" autocomplete="current-password" inputmode="text" spellcheck="false" autocapitalize="none" autocorrect="off" placeholder="Пароль из Яндекс ID" value="${setupFieldValue('pass')}">
+          <input id="f-pass" name="password" type="password" autocomplete="current-password" inputmode="text" spellcheck="false" autocapitalize="none" autocorrect="off" value="${setupFieldValue('pass')}">
           <button class="field-action" type="button" id="f-pass-toggle" aria-label="Показать пароль" aria-pressed="false" title="Показать пароль">${icon('eye')}</button>
         </div>
       </div>
-      <p class="note" id="webdav-note">Вход по логину и паролю доступен только с активной подпиской Яндекс 360. QR-вход работает без подписки.</p>
-      <p class="note" id="webdav-login-note">Логин — без <code>@yandex.ru</code>, пароль — приложения. <a href="https://id.yandex.ru/security/app-passwords" target="_blank" rel="noreferrer">Создать пароль приложения ↗</a></p>
       <button class="sr-only" type="submit" tabindex="-1" aria-hidden="true">Подключиться</button>
     </form>`;
 }
@@ -5237,23 +5261,25 @@ function yandexIdleFields() {
   }
   return `
     <div class="yandex-intro" id="yandex-intro">
-      <p class="note">QR-вход ещё не настроен. Это одноразовая настройка Cloud Ferry на этом сервере.</p>
-      <ol class="setup-steps">
-        <li>Откройте <a href="https://oauth.yandex.ru/client/new" target="_blank" rel="noreferrer">oauth.yandex.ru/client/new ↗</a>.</li>
-        <li>Выберите тип «Для авторизации пользователей» и доступ <code>cloud_api:disk.read</code>.</li>
-        <li>Скопируйте из приложения ID и секрет.</li>
-      </ol>
-      <div class="control">
-        <label class="control-label" for="f-client">ClientID</label>
-        <input id="f-client" name="clientId" type="text" autocomplete="off" spellcheck="false" autocapitalize="none" autocorrect="off" value="${setupFieldValue('clientID')}">
+      <div class="setup-step">
+        <div class="setup-step-title">1. Создайте приложение</div>
+        <p class="note">Откройте <a href="https://oauth.yandex.ru/client/new" target="_blank" rel="noreferrer">oauth.yandex.ru/client/new ↗</a> и укажите доступ</p>
+        <div class="scope-row"><code class="scope">cloud_api:disk.read</code><button class="scope-copy" type="button" id="copy-client-scope" aria-label="Скопировать cloud_api:disk.read" title="Скопировать доступ">${icon('copy')}</button></div>
       </div>
-      <div class="control">
-        <label class="control-label" for="f-secret">Client secret</label>
-        <input id="f-secret" name="clientSecret" type="password" autocomplete="off" value="${setupFieldValue('clientSecret')}">
+      <div class="setup-step">
+        <div class="setup-step-title">2. Скопируйте ID и секрет</div>
+        <div class="control">
+          <label class="control-label" for="f-client">ID приложения</label>
+          <input id="f-client" name="clientId" type="text" autocomplete="off" spellcheck="false" autocapitalize="none" autocorrect="off" value="${setupFieldValue('clientID')}">
+        </div>
+        <div class="control">
+          <label class="control-label" for="f-secret">Секрет приложения</label>
+          <input id="f-secret" name="clientSecret" type="password" autocomplete="off" value="${setupFieldValue('clientSecret')}">
+        </div>
       </div>
-      <button class="btn btn--primary" type="button" id="yandex-setup-save">Сохранить и получить QR</button>
     </div>`;
 }
+
 function yandexWaitingFields() {
   const code = formatUserCode(yandexAuth.userCode);
   const url = safeHttpUrl(yandexAuth.verificationUrl, YANDEX_DEVICE_URL);
@@ -5325,8 +5351,7 @@ function methodFields() {
 
 function setupStepBody() {
   return `
-      <h1 class="setup-title" id="setup-title" tabindex="-1">Вход в Cloud Ferry</h1>
-      <p class="setup-lead">Выберите способ входа.</p>
+      <h1 class="setup-title title-page" id="setup-title" tabindex="-1">Вход</h1>
       ${methodSwitch()}
       <div class="setup-fields" id="setup-fields">${methodFields()}</div>`;
 }
@@ -5377,7 +5402,7 @@ function renderJobList(jobs) {
       row.className = 'cell cell--now job-row';
       row.dataset.id = job.id;
       row.innerHTML = `<div class="task-head">${icon('folder')}<h2></h2><button class="btn btn--secondary" type="button"></button></div>
-        <div class="now-body"><div class="progress job-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i></i></div><div class="task-stats"><span></span><span></span></div><div class="job-error"></div><button type="button" class="btn btn--link destination-link" data-action="change-dest" hidden>Папка сохранения</button><button class="btn btn--link job-files-toggle" type="button" data-action="job-files" aria-expanded="false" hidden></button><div class="job-files" hidden></div></div>`;
+        <div class="now-body"><div class="progress job-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i></i></div><div class="task-stats"><span class="task-size"></span><button class="btn btn--link job-files-toggle" type="button" data-action="job-files" aria-expanded="false" hidden></button><span class="task-state"></span></div><div class="job-error"></div><button type="button" class="btn btn--link destination-link" data-action="change-dest" hidden>Папка сохранения</button><div class="job-files" hidden></div></div>`;
       list.append(row);
     }
     const paths = [...jobSourcePaths(job), ...jobSourceFiles(job)];
@@ -5483,7 +5508,7 @@ function renderJobList(jobs) {
     releaseJobFiles(row.dataset.id);
     row.remove();
     if (hadFocus) {
-      const target = list.querySelector('button:not([hidden])') || $('#flow-start');
+      const target = list.querySelector('button:not([hidden])') || visibleStartButton();
       target?.focus({ preventScroll: true });
     }
   }
@@ -6502,12 +6527,20 @@ function renderSetup(options = {}) {
   setBusy(next, false);
   if (actions) actions.hidden = false;
   next.hidden = false;
-  next.textContent = 'Подключиться';
+  next.textContent = wizard.method === 'yandex' && !yandexAuth.available
+    ? 'Сохранить и получить QR'
+    : 'Подключиться';
   if (wizard.method === 'yandex') {
-    /* У Яндекс-входа главное действие — в теле панели, а не в футере:
-       «Подключиться» здесь ничего не значит, пока нет кода. */
-    next.hidden = true;
-    if (yandexAuth.status === 'waiting' && actions) actions.hidden = true;
+    const active = yandexAuth.status === 'waiting' || yandexAuth.status === 'starting';
+    if (active) {
+      /* Код уже показывается в панели: отмена живёт только там, футер
+         не должен дублировать её второй кнопкой. */
+      next.hidden = true;
+      if (actions) actions.hidden = true;
+    } else if (yandexAuth.available === true) {
+      /* Настроенный QR: главное действие — «Войти через Яндекс» в теле. */
+      next.hidden = true;
+    }
   }
   /* Live-регион способа заполняем после вставки разметки: пустой узел,
      созданный вместе с панелью, не озвучивается, а изменение — да. */
@@ -6731,7 +6764,11 @@ async function onSetupNext() {
   const next = $('#setup-next');
   if (setupBusy || isBusyControl(next)) return;
   /* У Яндекс-входа своя кнопка «Получить код» в панели: футер не участвует. */
-  if (wizard.method === 'yandex') { startYandexDevice(); return; }
+  if (wizard.method === 'yandex') {
+    if (!yandexAuth.available) saveYandexSetup();
+    else startYandexDevice();
+    return;
+  }
   setupError('');
   wizard.methodTouched = true;
   saveSetupFields();
@@ -6882,9 +6919,9 @@ async function resetYandexSetup() {
 async function saveYandexSetup() {
   const clientID = String(wizard.fields.clientID || '').trim();
   const clientSecret = String(wizard.fields.clientSecret || '').trim();
-  if (!clientID) { setFieldError($('#f-client'), 'Вставьте ClientID.'); return; }
-  if (!clientSecret) { setFieldError($('#f-secret'), 'Вставьте Client secret.'); return; }
-  const button = $('#yandex-setup-save');
+  if (!clientID) { setFieldError($('#f-client'), 'Вставьте ID приложения.'); return; }
+  if (!clientSecret) { setFieldError($('#f-secret'), 'Вставьте секрет приложения.'); return; }
+  const button = $('#setup-next');
   if (button) setBusy(button, true);
   setupStatus('Сохраняем настройки…');
   try {
@@ -7162,22 +7199,62 @@ syncThemeControls();
 
 function renderHeader() {
   const account = currentAccount();
-  const wrap = $('#account-wrap');
+  const switcher = $('#account-switcher');
+  const addAccount = $('#add-account');
+  const settings = $('#settings-button');
   const dialog = $('#account-dialog');
   if (!account) {
-    if (wrap) wrap.hidden = true;
+    if (switcher) switcher.hidden = true;
+    if (addAccount) addAccount.hidden = true;
+    if (settings) settings.hidden = true;
     if (dialog && dialog.open) {
       accountFocusRestore = false;
       dialog.close();
     }
     return;
   }
-  if (wrap) wrap.hidden = false;
-  const chip = $('#account-chip');
-  if (chip) {
-    const access = accountAccess(account);
-    chip.title = 'Настройки';
-    chip.dataset.status = access.tone;
+  if (switcher) {
+    switcher.hidden = false;
+    renderAccountSwitcher(switcher, account);
+  }
+  if (addAccount) addAccount.hidden = false;
+  if (settings) {
+    settings.hidden = false;
+    settings.dataset.status = accountAccess(account).tone;
+  }
+}
+
+function accountInitials(account) {
+  const label = accountLogin(account) || accountLabel(account) || 'А';
+  return label.replace(/^@/, '').slice(0, 1).toUpperCase();
+}
+
+function accountSwitchSignature(accounts, activeID) {
+  return JSON.stringify(accounts.map((account) => [
+    account.id, accountLabel(account), accountInitials(account),
+  ]).concat([['active', activeID]]));
+}
+
+function renderAccountSwitcher(switcher, activeAccount) {
+  const accounts = state.accounts || [];
+  const signature = accountSwitchSignature(accounts, activeAccount.id);
+  if (switcher._signature !== signature) {
+    switcher.innerHTML = accounts.map((account) => {
+      const active = account.id === activeAccount.id;
+      const name = accountLabel(account);
+      const label = accountLogin(account) || name;
+      return `<div class="account-pill${active ? ' is-active' : ''}" data-account-id="${escapeHtml(account.id)}">
+        <button class="account-select" type="button" data-account-action="switch" data-id="${escapeHtml(account.id)}" aria-label="${escapeHtml(label)}" data-i18n-skip aria-pressed="${active ? 'true' : 'false'}"><span class="account-avatar" aria-hidden="true" data-i18n-skip>${escapeHtml(accountInitials(account))}</span><span class="account-name" data-i18n-skip>${escapeHtml(label)}</span></button>
+        <button class="account-exit" type="button" data-account-action="exit" data-id="${escapeHtml(account.id)}" aria-label="Выйти из аккаунта" title="Выйти из аккаунта">${icon('close')}</button>
+      </div>`;
+    }).join('');
+    switcher._signature = signature;
+  }
+  for (const pill of switcher.querySelectorAll('.account-pill')) {
+    const active = pill.dataset.accountId === activeAccount.id;
+    pill.classList.toggle('is-active', active);
+    const select = pill.querySelector('.account-select');
+    if (select) select.setAttribute('aria-pressed', active ? 'true' : 'false');
   }
 }
 
@@ -7186,11 +7263,10 @@ function renderHeader() {
 function openAccountPanel() {
   const account = currentAccount();
   const dialog = $('#account-dialog');
-  const chip = $('#account-chip');
+  const chip = $('#settings-button');
   if (!account || !dialog || dialog.open) return;
   accountFocusRestore = true;
   setAccountProbeResult('', '');
-  renderAccountCell();
   renderAccountPanel();
   dialog.showModal();
   if (chip) chip.setAttribute('aria-expanded', 'true');
@@ -7209,14 +7285,14 @@ function closeAccountPanel(restoreFocus = true) {
 }
 
 function finishAccountDialog() {
-  const chip = $('#account-chip');
+  const chip = $('#settings-button');
   const dialog = $('#account-dialog');
   if (chip) chip.setAttribute('aria-expanded', 'false');
   resumeAfterDialog();
   const restore = accountFocusRestore;
   accountFocusRestore = true;
-  if (!restore || !chip || !chip.isConnected) return;
-  if ($('#account-wrap').hidden || $('#app-view').hidden) return;
+  if (!restore || !chip || !chip.isConnected || chip.hidden) return;
+  if ($('#app-view').hidden) return;
   /* Поверх панели уже открыт диалог выхода — фокус вернёт его закрытие. */
   if (dialog && dialog.open) return;
   if ($$('dialog[open]').length) return;
@@ -7274,7 +7350,6 @@ async function probeAccount(button) {
   /* Статус и время проверки приходят из account.checkedAt/status: перечитываем
      состояние, но сбой обновления не отменяет уже полученный ответ probe. */
   try { await loadData(); } catch { /* показываем последнее известное */ }
-  renderAccountCell();
   renderAccountPanel();
   if (failure) {
     const fresh = currentAccount();
@@ -7614,43 +7689,6 @@ function destinationPath() {
   return displayPath(flowDest || state.downloads || (root && root.path) || '/downloads');
 }
 
-/* Главный экран: компактная карточка-вход в панель. Доступ и место живут
-   в панели аккаунта, в карточке — только логин. */
-function renderAccountCell() {
-  const login = $('#account-cell-login');
-  if (!login) return;
-  const account = currentAccount();
-  if (!account) return;
-  /* В карточке на главном только логин: доступ и занятое место живут в
-     панели аккаунта. */
-  if (accountNeedsReauth(account)) cloudUsage = null;
-  login.textContent = accountLabel(account);
-  const picker = $('#drive-picker');
-  const pickerWrap = $('#drive-picker-wrap');
-  const multiple = state.accounts.length > 1;
-  login.hidden = multiple;
-  pickerWrap.hidden = !multiple;
-  if (multiple) updateDriveOptions(picker, account.id);
-  $('#drive-provider').hidden = !multiple && login.textContent === 'Яндекс Диск';
-}
-
-function updateDriveOptions(picker, activeID) {
-  const labels = state.accounts.map(drive => accountLabel(drive));
-  const signature = JSON.stringify(state.accounts.map((drive, i) => [drive.id, labels[i]]));
-  if (picker.dataset.signature !== signature) {
-    const options = state.accounts.map((drive, index) => {
-      const label = labels[index];
-      const duplicate = labels.indexOf(label) !== labels.lastIndexOf(label);
-      const option = new Option(duplicate ? label + ' · ' + (index + 1) : label, drive.id);
-      option.dataset.i18nSkip = '';
-      return option;
-    });
-    picker.replaceChildren(...options);
-    picker.dataset.signature = signature;
-  }
-  picker.value = activeID;
-}
-
 /* Панель аккаунта: статичные узлы, поэтому busy и фокус не теряются при
    каждом обновлении состояния. */
 function renderAccountPanel() {
@@ -7714,7 +7752,6 @@ function renderAccountPanel() {
 }
 
 function renderAccount() {
-  renderAccountCell();
   renderAccountPanel();
 }
 
@@ -7934,28 +7971,22 @@ function humanPair(used, total) {
    пропустил. */
 function homeMarkup() {
   return `
-    <section class="drive-row" aria-labelledby="account-cell-login">
-      <span class="drive-symbol">${icon('cloud')}</span>
-      <div class="drive-name">
-        <h2 id="account-cell-login"></h2>
-        <div class="drive-picker-wrap" id="drive-picker-wrap" hidden>
-          <select id="drive-picker" aria-label="Активный диск. Нажмите, чтобы переключить"></select>
-          ${icon('chevron', 'drive-picker-caret')}
-        </div>
-        <small id="drive-provider">Яндекс Диск</small>
+    <section class="downloads">
+      <div class="downloads-head" id="downloads-head" hidden>
+        <h1 class="downloads-title title-page">Загрузки</h1>
+        <button class="downloads-add btn btn--primary btn--icon btn--circle" id="flow-start-add" type="button" data-action="start-flow" aria-label="Новая загрузка" title="Новая загрузка">${icon('plus')}</button>
       </div>
-      <button class="btn btn--primary" id="flow-start" type="button" data-action="start-flow">${icon('transfer')}Скачать</button>
-      <details class="drive-menu"><summary aria-label="Действия с диском" title="Действия с диском">•••</summary>
-        <div class="drive-pop"><button type="button" data-action="exit">Выйти из аккаунта</button></div>
-      </details>
-    </section>
-    <div id="job-list" aria-label="Загрузки"></div>
-    <section id="cell-now" class="cell cell--now" data-mode="idle" aria-labelledby="now-title"></section>`;
+      <section class="home-empty empty-state" id="home-empty" hidden>
+        <button class="home-start btn btn--primary btn--lg btn--pill" id="flow-start" type="button" data-action="start-flow">${icon('plus')}Новая загрузка</button>
+      </section>
+      <div id="job-list" class="surface-card" aria-label="Загрузки"></div>
+      <section id="cell-now" class="cell cell--now" data-mode="idle" aria-labelledby="now-title"></section>
+    </section>`;
 }
 
 function emptyMarkup() {
   return `
-    <section class="plus-cell">
+    <section class="plus-cell empty-state">
       <button class="plus-tile" type="button" data-action="connect" aria-label="Подключить диск">
         <span class="plus-icon" aria-hidden="true">${icon('plus')}</span>
         <span class="plus-title">Подключить диск</span>
@@ -7976,8 +8007,6 @@ function render() {
     resetFlowDraft();
   }
   const mode = account ? 'app' : 'empty';
-  const add = $('#add-drive');
-  if (add) add.hidden = !account;
   if (homeMode !== mode) {
     homeMode = mode;
     const view = $('#home-view');
@@ -7992,21 +8021,40 @@ function render() {
     renderAccount();
     if (focusStartAfterRender) {
       focusStartAfterRender = false;
-      const button = $('#flow-start');
+      const button = visibleStartButton();
       if (button) button.focus({ preventScroll: true });
     }
   }
 }
 
+function visibleStartButton() {
+  const add = $('#flow-start-add');
+  if (add && add.getClientRects().length) return add;
+  return $('#flow-start');
+}
+
 function renderNow() {
   const cell = $('#cell-now');
   const jobs = accountJobs();
-  renderJobList(jobs.filter(job => ACTIVE_STATUSES.includes(job.status) ||
-    PAUSED_STATUSES.includes(job.status) || (job.status === 'done' && !dismissedJobs.has(job.id))));
+  const visible = jobs.filter(job => ACTIVE_STATUSES.includes(job.status) ||
+    PAUSED_STATUSES.includes(job.status) || (job.status === 'done' && !dismissedJobs.has(job.id)));
+  renderJobList(visible);
+  const head = $('#downloads-head');
+  const empty = $('#home-empty');
+  const list = $('#job-list');
+  if (head) head.hidden = visible.length === 0;
+  if (empty) empty.hidden = visible.length > 0;
+  if (list) list.hidden = visible.length === 0;
   const needsAuth = currentAccount()?.status === 'needs-auth';
   const unknown = jobs.find(job => !KNOWN_JOB_STATUSES.has(job.status));
-  cell.hidden = !needsAuth && !unknown;
-  if (cell.hidden) { cell.dataset.key = ''; return; }
+  if (cell) cell.hidden = !needsAuth && !unknown;
+  if (!cell) return;
+  if (cell.hidden) {
+    cell.dataset.key = '';
+    if (empty) empty.hidden = visible.length > 0;
+    return;
+  }
+  if (empty) empty.hidden = true;
   const key = needsAuth ? 'auth' : 'unknown';
   if (cell.dataset.key === key) return;
   cell.dataset.key = key;
@@ -8349,7 +8397,7 @@ function openFlowStart(trigger) {
     });
     return;
   }
-  flowOpener = trigger instanceof HTMLElement ? trigger : $('#flow-start');
+  flowOpener = trigger instanceof HTMLElement ? trigger : visibleStartButton();
 
   /* Новый вход: уже скачанные папки видны. Ответы проверки сбрасываем,
      назначение и выбор папок/файлов остаются в памяти страницы. */
@@ -10229,7 +10277,7 @@ function finishTransfer(dialog, sourcePaths, sourceFiles, destPath, facts, repla
     message: `${selectionLabel(sourcePaths, sourceFiles)} → ${displayPath(destPath)}${facts}`,
   });
   refreshAfterAction().catch(() => {}).then(() => {
-    const next = $('#job-list .task-head button') || $('#flow-start');
+    const next = $('#job-list .task-head button') || visibleStartButton();
     next?.focus({ preventScroll: true });
   });
 }
@@ -10300,7 +10348,7 @@ function finishFolderDialog() {
     flowFocusNow = false;
     return;
   }
-  const targetFocus = opener && opener.isConnected && opener.getClientRects().length ? opener : $('#flow-start');
+  const targetFocus = opener && opener.isConnected && opener.getClientRects().length ? opener : visibleStartButton();
   if (targetFocus && targetFocus.isConnected && targetFocus.getClientRects().length) focusSoon(targetFocus);
 }
 
@@ -10810,12 +10858,6 @@ async function loadMoreJobFiles(id, trigger) {
 
 /* --- events --------------------------------------------------------------- */
 
-$('#add-drive').addEventListener('click', () => { location.hash = '#/setup'; });
-$('#home-view').addEventListener('change', event => {
-  if (event.target.id !== 'drive-picker') return;
-  activateAccount(event.target.value);
-  render();
-});
 $('#home-view').addEventListener('click', async (event) => {
   const trigger = event.target.closest('button[data-action]');
   if (!trigger) return;
@@ -10917,20 +10959,22 @@ $('#home-view').addEventListener('click', async (event) => {
 });
 
 /* Панель аккаунта: чип — единственный вход, Esc и «Закрыть» возвращают
-   фокус на него. Выход из аккаунта живёт только в меню «•••» на главном,
-   в панели — проверка доступа и места. */
-document.addEventListener('click', (event) => {
-  const menu = document.querySelector('.drive-menu[open]');
-  if (menu && !menu.contains(event.target)) menu.open = false;
-});
-document.addEventListener('keydown', (event) => {
-  const menu = document.querySelector('.drive-menu[open]');
-  if (event.key === 'Escape' && menu) {
-    menu.open = false;
-    menu.querySelector('summary').focus();
+   фокус на него. Выход из аккаунта — крестик в чипе и подтверждение. */
+$('#add-account')?.addEventListener('click', () => { location.hash = '#/setup'; });
+$('#settings-button')?.addEventListener('click', () => openAccountPanel());
+$('#account-switcher')?.addEventListener('click', (event) => {
+  const action = event.target.closest ? event.target.closest('[data-account-action]') : null;
+  if (!action) return;
+  const id = action.dataset.id || '';
+  if (!id) return;
+  if (action.dataset.accountAction === 'exit') {
+    if (selectedAccountID !== id) { activateAccount(id); render(); }
+    openExitDialog();
+    return;
   }
+  activateAccount(id);
+  render();
 });
-$('#account-chip')?.addEventListener('click', () => openAccountPanel());
 $('#account-probe')?.addEventListener('click', () => probeAccount($('#account-probe')));
 /* Проверка места в ячейке «Свободно на Umbrel»: probe обновляет занятое на
    Диске, loadData внутри него — свободное на сервере (/api/system). */
@@ -10966,7 +11010,7 @@ $('#setup-body').addEventListener('keydown', (event) => {
   if (!target || target.tagName !== 'INPUT' || target.disabled) return;
   event.preventDefault();
   if (wizard.method === 'yandex') {
-    if (document.getElementById('yandex-setup-save')) saveYandexSetup();
+    if (!yandexAuth.available) saveYandexSetup();
     else startYandexDevice();
   } else onSetupNext();
 });
@@ -10989,6 +11033,13 @@ $('#setup-body').addEventListener('click', (event) => {
   if (event.target.closest('#yandex-cancel')) { cancelYandexAttempt(); return; }
   if (event.target.closest('#copy-device-code')) {
     copyText(yandexAuth.userCode).then(() => setYandexLive('Код скопирован.'), () => setYandexLive('Выделите код и скопируйте вручную.'));
+    return;
+  }
+  if (event.target.closest('#copy-client-scope')) {
+    copyText('cloud_api:disk.read').then(
+      () => setupStatus('Доступ скопирован.'),
+      () => setupStatus('Скопируйте cloud_api:disk.read вручную.')
+    );
     return;
   }
   if (event.target.closest('#f-pass-toggle')) { togglePassword(); }
@@ -11037,8 +11088,13 @@ function resumeAfterDialog() {
 
 function finishExitDialog() {
   resumeAfterDialog();
-  const menuTrigger = document.querySelector('.drive-menu summary');
-  if (menuTrigger) focusSoon(menuTrigger);
+  const target = [
+    $('#settings-button'),
+    document.querySelector('.account-pill.is-active .account-exit'),
+    document.querySelector('.account-pill.is-active .account-select'),
+    document.querySelector('.plus-tile'),
+  ].find((element) => element && element.getClientRects().length > 0);
+  if (target) focusSoon(target);
 }
 
 /* Модальный диалог сам удерживает фокус, но Chrome делает остановку на body

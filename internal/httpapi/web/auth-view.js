@@ -27,27 +27,26 @@ function availableMethods() {
 function methodSwitch() {
   const options = availableMethods().map((method) => {
     const active = wizard.method === method;
-    return `<button class="method-option" type="button" role="radio" id="method-${method}" data-method="${method}" aria-checked="${active ? 'true' : 'false'}" tabindex="${active ? '0' : '-1'}">${escapeHtml(SETUP_METHODS[method])}</button>`;
+    return `<button class="segmented-option method-option" type="button" role="radio" id="method-${method}" data-method="${method}" aria-checked="${active ? 'true' : 'false'}" tabindex="${active ? '0' : '-1'}">${escapeHtml(SETUP_METHODS[method])}</button>`;
   }).join('');
-  return `<div class="method-switch" role="radiogroup" aria-label="Способ входа">${options}</div>`;
+  return `<div class="segmented method-switch" role="radiogroup" aria-label="Способ входа">${options}</div>`;
 }
 
 function loginFields() {
   return `
     <form class="setup-form" id="setup-form" novalidate autocomplete="on">
+      <p class="webdav-help"><span>Нужна подписка Яндекс 360</span><span aria-hidden="true">·</span><a href="https://id.yandex.ru/security/app-passwords" target="_blank" rel="noreferrer">Создать пароль ↗</a></p>
       <div class="control">
-        <label class="control-label" for="f-user">Логин без @yandex.ru</label>
-        <input id="f-user" name="username" type="text" autocomplete="username" inputmode="text" spellcheck="false" autocapitalize="none" autocorrect="off" placeholder="Например, ivan.petrov" value="${setupFieldValue('user')}">
+        <label class="control-label" for="f-user">Логин</label>
+        <input id="f-user" name="username" type="text" autocomplete="username" inputmode="text" spellcheck="false" autocapitalize="none" autocorrect="off" placeholder="Без @yandex.ru" value="${setupFieldValue('user')}">
       </div>
       <div class="control">
         <label class="control-label" for="f-pass">Пароль приложения</label>
         <div class="field-with-action">
-          <input id="f-pass" name="password" type="password" autocomplete="current-password" inputmode="text" spellcheck="false" autocapitalize="none" autocorrect="off" placeholder="Пароль из Яндекс ID" value="${setupFieldValue('pass')}">
+          <input id="f-pass" name="password" type="password" autocomplete="current-password" inputmode="text" spellcheck="false" autocapitalize="none" autocorrect="off" value="${setupFieldValue('pass')}">
           <button class="field-action" type="button" id="f-pass-toggle" aria-label="Показать пароль" aria-pressed="false" title="Показать пароль">${icon('eye')}</button>
         </div>
       </div>
-      <p class="note" id="webdav-note">Вход по логину и паролю доступен только с активной подпиской Яндекс 360. QR-вход работает без подписки.</p>
-      <p class="note" id="webdav-login-note">Логин — без <code>@yandex.ru</code>, пароль — приложения. <a href="https://id.yandex.ru/security/app-passwords" target="_blank" rel="noreferrer">Создать пароль приложения ↗</a></p>
       <button class="sr-only" type="submit" tabindex="-1" aria-hidden="true">Подключиться</button>
     </form>`;
 }
@@ -82,23 +81,25 @@ function yandexIdleFields() {
   }
   return `
     <div class="yandex-intro" id="yandex-intro">
-      <p class="note">QR-вход ещё не настроен. Это одноразовая настройка Cloud Ferry на этом сервере.</p>
-      <ol class="setup-steps">
-        <li>Откройте <a href="https://oauth.yandex.ru/client/new" target="_blank" rel="noreferrer">oauth.yandex.ru/client/new ↗</a>.</li>
-        <li>Выберите тип «Для авторизации пользователей» и доступ <code>cloud_api:disk.read</code>.</li>
-        <li>Скопируйте из приложения ID и секрет.</li>
-      </ol>
-      <div class="control">
-        <label class="control-label" for="f-client">ClientID</label>
-        <input id="f-client" name="clientId" type="text" autocomplete="off" spellcheck="false" autocapitalize="none" autocorrect="off" value="${setupFieldValue('clientID')}">
+      <div class="setup-step">
+        <div class="setup-step-title">1. Создайте приложение</div>
+        <p class="note">Откройте <a href="https://oauth.yandex.ru/client/new" target="_blank" rel="noreferrer">oauth.yandex.ru/client/new ↗</a> и укажите доступ</p>
+        <div class="scope-row"><code class="scope">cloud_api:disk.read</code><button class="scope-copy" type="button" id="copy-client-scope" aria-label="Скопировать cloud_api:disk.read" title="Скопировать доступ">${icon('copy')}</button></div>
       </div>
-      <div class="control">
-        <label class="control-label" for="f-secret">Client secret</label>
-        <input id="f-secret" name="clientSecret" type="password" autocomplete="off" value="${setupFieldValue('clientSecret')}">
+      <div class="setup-step">
+        <div class="setup-step-title">2. Скопируйте ID и секрет</div>
+        <div class="control">
+          <label class="control-label" for="f-client">ID приложения</label>
+          <input id="f-client" name="clientId" type="text" autocomplete="off" spellcheck="false" autocapitalize="none" autocorrect="off" value="${setupFieldValue('clientID')}">
+        </div>
+        <div class="control">
+          <label class="control-label" for="f-secret">Секрет приложения</label>
+          <input id="f-secret" name="clientSecret" type="password" autocomplete="off" value="${setupFieldValue('clientSecret')}">
+        </div>
       </div>
-      <button class="btn btn--primary" type="button" id="yandex-setup-save">Сохранить и получить QR</button>
     </div>`;
 }
+
 function yandexWaitingFields() {
   const code = formatUserCode(yandexAuth.userCode);
   const url = safeHttpUrl(yandexAuth.verificationUrl, YANDEX_DEVICE_URL);
@@ -170,8 +171,7 @@ function methodFields() {
 
 function setupStepBody() {
   return `
-      <h1 class="setup-title" id="setup-title" tabindex="-1">Вход в Cloud Ferry</h1>
-      <p class="setup-lead">Выберите способ входа.</p>
+      <h1 class="setup-title title-page" id="setup-title" tabindex="-1">Вход</h1>
       ${methodSwitch()}
       <div class="setup-fields" id="setup-fields">${methodFields()}</div>`;
 }

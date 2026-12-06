@@ -92,6 +92,10 @@ def audit(page, label: str, failures: list[str]) -> None:
         print(f"OK   {label}")
 
 
+def click_primary_start(page):
+    page.locator("#flow-start-add:visible, #flow-start:visible").first.click()
+
+
 def expect_text(page, selector: str, expected: str, label: str, failures: list[str]) -> None:
     actual = page.locator(selector).first.inner_text().strip()
     if actual != expected:
@@ -188,21 +192,19 @@ def run(browser, base: str) -> list[str]:
     ]
     if templates != expected_templates:
         failures.append(f"dynamic templates: {templates!r}, expected {expected_templates!r}")
-    expect_text(page, "#flow-start", "Download", "home", failures)
-    expect_text(page, "#account-cell-login", "alex.demo", "home", failures)
+    expect_attr(page, "#flow-start-add", "aria-label", "New download", "home", failures)
+    expect_text(page, ".account-name", "alex.demo", "home", failures)
     expect_text(page, "#job-list .job-row h2", "Photos", "home", failures)
-    expect_attr(page, "#drive-picker", "aria-label", "Active disk. Click to switch", "home", failures)
     audit(page, "home", failures)
     page.reload(wait_until="networkidle")
     page.wait_for_function("() => document.documentElement.getAttribute('data-i18n-ready') === 'en'")
-    expect_attr(page, "#drive-picker", "aria-label", "Active disk. Click to switch", "home reload", failures)
+    expect_text(page, ".account-name", "alex.demo", "home reload", failures)
     audit(page, "home reload", failures)
-    page.locator("#account-chip").click()
+    page.locator("#settings-button").click()
     expect_text(page, "#account-dialog .modal-title", "Settings", "account", failures)
     audit(page, "account", failures)
     page.keyboard.press("Escape")
-    page.locator(".drive-menu summary").click()
-    page.locator('[data-action="exit"]').click()
+    page.locator(".account-exit").click()
     expect_text(page, "#exit-title", "Sign out of alex.demo?", "exit", failures)
     audit(page, "exit", failures)
     page.keyboard.press("Escape")
@@ -276,7 +278,7 @@ def run(browser, base: str) -> list[str]:
         }"""
     )
     page.wait_for_timeout(3200)
-    expect_text(page, "#job-list .job-row .task-stats span:nth-child(2)", "Stopping…", "stopping label", failures)
+    expect_text(page, "#job-list .job-row .task-state", "Stopping…", "stopping label", failures)
     if page.locator("#job-list .job-row .task-head button").first.is_visible():
         failures.append("stopping label: the action button must not offer Resume or a second stop")
     audit(page, "stopping label", failures)
@@ -289,7 +291,7 @@ def run(browser, base: str) -> list[str]:
         }"""
     )
     page.wait_for_timeout(3200)
-    expect_text(page, "#job-list .job-row .task-stats span:nth-child(2)", "Completed with skips", "partial label", failures)
+    expect_text(page, "#job-list .job-row .task-state", "Completed with skips", "partial label", failures)
     expect_attr(page, "#job-list .job-row .task-head button", "aria-label", "Retry · Photos", "partial action", failures)
     expect_attr(page, "#job-list .job-row .task-head button", "data-action", "resume", "partial action", failures)
     audit(page, "partial label", failures)
@@ -311,7 +313,7 @@ def run(browser, base: str) -> list[str]:
         }"""
     )
     page.wait_for_timeout(3200)
-    expect_text(page, "#job-list .job-row .task-stats span:nth-child(2)", "Verifying files", "verifying label", failures)
+    expect_text(page, "#job-list .job-row .task-state", "Verifying files", "verifying label", failures)
     if page.locator("#job-list .job-row .task-head button").first.is_visible():
         failures.append("verifying label: the action button must not be shown")
     if page.locator("#job-list .job-row .job-files-toggle").first.is_visible():
@@ -322,7 +324,7 @@ def run(browser, base: str) -> list[str]:
     # Setup / QR / WebDAV / manual.
     page = browser.new_page(viewport=VIEWPORT)
     open_preview(page, base, "/preview.html?shot=connect&freeze=1&lang=en#/setup")
-    expect_text(page, "#setup-title", "Sign in to Cloud Ferry", "setup", failures)
+    expect_text(page, "#setup-title", "Sign in", "setup", failures)
     audit(page, "setup yandex", failures)
     page.locator("#method-webdav").click()
     page.locator("#setup-next").click()
@@ -333,7 +335,7 @@ def run(browser, base: str) -> list[str]:
 
     page = browser.new_page(viewport=VIEWPORT)
     open_preview(page, base, "/preview.html?shot=connect&freeze=1&lang=en&manual#/setup")
-    expect_contains(page, "#setup-body", "QR sign-in is not configured yet.", "setup manual", failures)
+    expect_contains(page, "#setup-body", "cloud_api:disk.read", "setup manual", failures)
     audit(page, "setup manual", failures)
     page.close()
 
@@ -357,13 +359,12 @@ def run(browser, base: str) -> list[str]:
     )
     page.wait_for_timeout(3200)
     expect_text(page, "#job-list .job-row h2", "Настройки", "user data", failures)
-    expect_text(page, "#account-cell-login", "Семья 3,2 ГБ.jpg", "user data", failures)
+    expect_text(page, ".account-name", "Семья 3,2 ГБ.jpg", "user data", failures)
     expect_attr(page, "#job-list .job-row .task-head button", "aria-label", "Retry · Настройки", "user data", failures)
     expect_attr(page, "#job-list .job-row .job-progress", "aria-label", "Настройки", "user data", failures)
     expect_contains(page, "#job-list .job-row .now-failures", "/downloads/Настройки/Семья 3,2 ГБ.jpg", "user data", failures)
     expect_contains(page, "#toasts .toast", "/downloads/Семья 3,2 ГБ.jpg", "user data", failures)
-    page.locator(".drive-menu summary").click()
-    page.locator('[data-action="exit"]').click()
+    page.locator(".account-exit").click()
     expect_contains(page, "#exit-title", "Семья 3,2 ГБ.jpg", "user data exit", failures)
     audit(page, "user data job/login/exit", failures)
     page.keyboard.press("Escape")
@@ -445,7 +446,7 @@ def run(browser, base: str) -> list[str]:
     page = browser.new_page(viewport=VIEWPORT)
     open_preview(page, base, "/preview.html?shot=select&freeze=1&lang=en")
     inject_cyrillic_cloud_data(page)
-    page.locator("#flow-start").click()
+    click_primary_start(page)
     page.wait_for_selector('#flow-source-tree .folder-row-name[title="/Настройки"]')
     expect_text(page, '#flow-source-tree .folder-row-name[title="/Настройки"]', "Настройки", "source tree", failures)
     page.locator('#flow-source-tree .folder-check[data-path="Настройки"]').check(force=True)
@@ -484,7 +485,7 @@ def run(browser, base: str) -> list[str]:
     # Only individual files.
     page = browser.new_page(viewport=VIEWPORT)
     open_preview(page, base, "/preview.html?shot=select&freeze=1&lang=en")
-    page.locator("#flow-start").click()
+    click_primary_start(page)
     page.locator("#flow-source-tree .folder-files-toggle").first.click()
     page.locator("#flow-source-tree .file-check[data-file]").first.check(force=True)
     page.locator("#folder-choose").click()
@@ -496,7 +497,7 @@ def run(browser, base: str) -> list[str]:
     # Entire disk and exclusions.
     page = browser.new_page(viewport=VIEWPORT)
     open_preview(page, base, "/preview.html?shot=select&freeze=1&lang=en")
-    page.locator("#flow-start").click()
+    click_primary_start(page)
     page.locator("#select-disk").check(force=True)
     expect_text(page, "#disk-mode-label", "Entire disk", "entire disk", failures)
     page.locator("#flow-source-tree .folder-check").first.uncheck(force=True)
@@ -541,7 +542,7 @@ def run(browser, base: str) -> list[str]:
     page.evaluate("() => localStorage.clear()")
     page.reload(wait_until="networkidle")
     page.wait_for_function("() => !document.querySelector('#boot-view') || document.querySelector('#boot-view').hidden")
-    expect_text(page, "#flow-start", "Скачать", "default ru", failures)
+    expect_attr(page, "#flow-start-add", "aria-label", "Новая загрузка", "default ru", failures)
     lang = page.evaluate("() => document.documentElement.lang")
     if lang != "ru":
         failures.append(f"default ru: document.lang={lang!r}")
@@ -556,12 +557,12 @@ def run(browser, base: str) -> list[str]:
     # selection, drops the query and reloads the demo data in Russian too.
     page = browser.new_page(viewport=VIEWPORT)
     open_preview(page, base, "/preview.html?shot=home&freeze=1&lang=en")
-    page.locator("#account-chip").click()
+    page.locator("#settings-button").click()
     page.locator('#account-dialog [data-lang-value="ru"]').click()
     page.wait_for_function("() => document.documentElement.lang === 'ru'")
     if "lang=" in page.url:
         failures.append(f"language switch: ?lang= survived reload: {page.url}")
-    expect_text(page, "#flow-start", "Скачать", "language switch", failures)
+    expect_attr(page, "#flow-start-add", "aria-label", "Новая загрузка", "language switch", failures)
     expect_contains(page, "#job-list", "Фотографии", "language switch", failures)
     print("OK   language switch")
     page.close()

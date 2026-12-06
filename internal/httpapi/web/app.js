@@ -1009,12 +1009,20 @@ function renderSetup(options = {}) {
   setBusy(next, false);
   if (actions) actions.hidden = false;
   next.hidden = false;
-  next.textContent = 'Подключиться';
+  next.textContent = wizard.method === 'yandex' && !yandexAuth.available
+    ? 'Сохранить и получить QR'
+    : 'Подключиться';
   if (wizard.method === 'yandex') {
-    /* У Яндекс-входа главное действие — в теле панели, а не в футере:
-       «Подключиться» здесь ничего не значит, пока нет кода. */
-    next.hidden = true;
-    if (yandexAuth.status === 'waiting' && actions) actions.hidden = true;
+    const active = yandexAuth.status === 'waiting' || yandexAuth.status === 'starting';
+    if (active) {
+      /* Код уже показывается в панели: отмена живёт только там, футер
+         не должен дублировать её второй кнопкой. */
+      next.hidden = true;
+      if (actions) actions.hidden = true;
+    } else if (yandexAuth.available === true) {
+      /* Настроенный QR: главное действие — «Войти через Яндекс» в теле. */
+      next.hidden = true;
+    }
   }
   /* Live-регион способа заполняем после вставки разметки: пустой узел,
      созданный вместе с панелью, не озвучивается, а изменение — да. */
@@ -1238,7 +1246,11 @@ async function onSetupNext() {
   const next = $('#setup-next');
   if (setupBusy || isBusyControl(next)) return;
   /* У Яндекс-входа своя кнопка «Получить код» в панели: футер не участвует. */
-  if (wizard.method === 'yandex') { startYandexDevice(); return; }
+  if (wizard.method === 'yandex') {
+    if (!yandexAuth.available) saveYandexSetup();
+    else startYandexDevice();
+    return;
+  }
   setupError('');
   wizard.methodTouched = true;
   saveSetupFields();
@@ -1389,9 +1401,9 @@ async function resetYandexSetup() {
 async function saveYandexSetup() {
   const clientID = String(wizard.fields.clientID || '').trim();
   const clientSecret = String(wizard.fields.clientSecret || '').trim();
-  if (!clientID) { setFieldError($('#f-client'), 'Вставьте ClientID.'); return; }
-  if (!clientSecret) { setFieldError($('#f-secret'), 'Вставьте Client secret.'); return; }
-  const button = $('#yandex-setup-save');
+  if (!clientID) { setFieldError($('#f-client'), 'Вставьте ID приложения.'); return; }
+  if (!clientSecret) { setFieldError($('#f-secret'), 'Вставьте секрет приложения.'); return; }
+  const button = $('#setup-next');
   if (button) setBusy(button, true);
   setupStatus('Сохраняем настройки…');
   try {
@@ -1669,22 +1681,62 @@ syncThemeControls();
 
 function renderHeader() {
   const account = currentAccount();
-  const wrap = $('#account-wrap');
+  const switcher = $('#account-switcher');
+  const addAccount = $('#add-account');
+  const settings = $('#settings-button');
   const dialog = $('#account-dialog');
   if (!account) {
-    if (wrap) wrap.hidden = true;
+    if (switcher) switcher.hidden = true;
+    if (addAccount) addAccount.hidden = true;
+    if (settings) settings.hidden = true;
     if (dialog && dialog.open) {
       accountFocusRestore = false;
       dialog.close();
     }
     return;
   }
-  if (wrap) wrap.hidden = false;
-  const chip = $('#account-chip');
-  if (chip) {
-    const access = accountAccess(account);
-    chip.title = 'Настройки';
-    chip.dataset.status = access.tone;
+  if (switcher) {
+    switcher.hidden = false;
+    renderAccountSwitcher(switcher, account);
+  }
+  if (addAccount) addAccount.hidden = false;
+  if (settings) {
+    settings.hidden = false;
+    settings.dataset.status = accountAccess(account).tone;
+  }
+}
+
+function accountInitials(account) {
+  const label = accountLogin(account) || accountLabel(account) || 'А';
+  return label.replace(/^@/, '').slice(0, 1).toUpperCase();
+}
+
+function accountSwitchSignature(accounts, activeID) {
+  return JSON.stringify(accounts.map((account) => [
+    account.id, accountLabel(account), accountInitials(account),
+  ]).concat([['active', activeID]]));
+}
+
+function renderAccountSwitcher(switcher, activeAccount) {
+  const accounts = state.accounts || [];
+  const signature = accountSwitchSignature(accounts, activeAccount.id);
+  if (switcher._signature !== signature) {
+    switcher.innerHTML = accounts.map((account) => {
+      const active = account.id === activeAccount.id;
+      const name = accountLabel(account);
+      const label = accountLogin(account) || name;
+      return `<div class="account-pill${active ? ' is-active' : ''}" data-account-id="${escapeHtml(account.id)}">
+        <button class="account-select" type="button" data-account-action="switch" data-id="${escapeHtml(account.id)}" aria-label="${escapeHtml(label)}" data-i18n-skip aria-pressed="${active ? 'true' : 'false'}"><span class="account-avatar" aria-hidden="true" data-i18n-skip>${escapeHtml(accountInitials(account))}</span><span class="account-name" data-i18n-skip>${escapeHtml(label)}</span></button>
+        <button class="account-exit" type="button" data-account-action="exit" data-id="${escapeHtml(account.id)}" aria-label="Выйти из аккаунта" title="Выйти из аккаунта">${icon('close')}</button>
+      </div>`;
+    }).join('');
+    switcher._signature = signature;
+  }
+  for (const pill of switcher.querySelectorAll('.account-pill')) {
+    const active = pill.dataset.accountId === activeAccount.id;
+    pill.classList.toggle('is-active', active);
+    const select = pill.querySelector('.account-select');
+    if (select) select.setAttribute('aria-pressed', active ? 'true' : 'false');
   }
 }
 
@@ -1693,11 +1745,10 @@ function renderHeader() {
 function openAccountPanel() {
   const account = currentAccount();
   const dialog = $('#account-dialog');
-  const chip = $('#account-chip');
+  const chip = $('#settings-button');
   if (!account || !dialog || dialog.open) return;
   accountFocusRestore = true;
   setAccountProbeResult('', '');
-  renderAccountCell();
   renderAccountPanel();
   dialog.showModal();
   if (chip) chip.setAttribute('aria-expanded', 'true');
@@ -1716,14 +1767,14 @@ function closeAccountPanel(restoreFocus = true) {
 }
 
 function finishAccountDialog() {
-  const chip = $('#account-chip');
+  const chip = $('#settings-button');
   const dialog = $('#account-dialog');
   if (chip) chip.setAttribute('aria-expanded', 'false');
   resumeAfterDialog();
   const restore = accountFocusRestore;
   accountFocusRestore = true;
-  if (!restore || !chip || !chip.isConnected) return;
-  if ($('#account-wrap').hidden || $('#app-view').hidden) return;
+  if (!restore || !chip || !chip.isConnected || chip.hidden) return;
+  if ($('#app-view').hidden) return;
   /* Поверх панели уже открыт диалог выхода — фокус вернёт его закрытие. */
   if (dialog && dialog.open) return;
   if ($$('dialog[open]').length) return;
@@ -1781,7 +1832,6 @@ async function probeAccount(button) {
   /* Статус и время проверки приходят из account.checkedAt/status: перечитываем
      состояние, но сбой обновления не отменяет уже полученный ответ probe. */
   try { await loadData(); } catch { /* показываем последнее известное */ }
-  renderAccountCell();
   renderAccountPanel();
   if (failure) {
     const fresh = currentAccount();
@@ -2121,43 +2171,6 @@ function destinationPath() {
   return displayPath(flowDest || state.downloads || (root && root.path) || '/downloads');
 }
 
-/* Главный экран: компактная карточка-вход в панель. Доступ и место живут
-   в панели аккаунта, в карточке — только логин. */
-function renderAccountCell() {
-  const login = $('#account-cell-login');
-  if (!login) return;
-  const account = currentAccount();
-  if (!account) return;
-  /* В карточке на главном только логин: доступ и занятое место живут в
-     панели аккаунта. */
-  if (accountNeedsReauth(account)) cloudUsage = null;
-  login.textContent = accountLabel(account);
-  const picker = $('#drive-picker');
-  const pickerWrap = $('#drive-picker-wrap');
-  const multiple = state.accounts.length > 1;
-  login.hidden = multiple;
-  pickerWrap.hidden = !multiple;
-  if (multiple) updateDriveOptions(picker, account.id);
-  $('#drive-provider').hidden = !multiple && login.textContent === 'Яндекс Диск';
-}
-
-function updateDriveOptions(picker, activeID) {
-  const labels = state.accounts.map(drive => accountLabel(drive));
-  const signature = JSON.stringify(state.accounts.map((drive, i) => [drive.id, labels[i]]));
-  if (picker.dataset.signature !== signature) {
-    const options = state.accounts.map((drive, index) => {
-      const label = labels[index];
-      const duplicate = labels.indexOf(label) !== labels.lastIndexOf(label);
-      const option = new Option(duplicate ? label + ' · ' + (index + 1) : label, drive.id);
-      option.dataset.i18nSkip = '';
-      return option;
-    });
-    picker.replaceChildren(...options);
-    picker.dataset.signature = signature;
-  }
-  picker.value = activeID;
-}
-
 /* Панель аккаунта: статичные узлы, поэтому busy и фокус не теряются при
    каждом обновлении состояния. */
 function renderAccountPanel() {
@@ -2221,7 +2234,6 @@ function renderAccountPanel() {
 }
 
 function renderAccount() {
-  renderAccountCell();
   renderAccountPanel();
 }
 
@@ -2441,28 +2453,22 @@ function humanPair(used, total) {
    пропустил. */
 function homeMarkup() {
   return `
-    <section class="drive-row" aria-labelledby="account-cell-login">
-      <span class="drive-symbol">${icon('cloud')}</span>
-      <div class="drive-name">
-        <h2 id="account-cell-login"></h2>
-        <div class="drive-picker-wrap" id="drive-picker-wrap" hidden>
-          <select id="drive-picker" aria-label="Активный диск. Нажмите, чтобы переключить"></select>
-          ${icon('chevron', 'drive-picker-caret')}
-        </div>
-        <small id="drive-provider">Яндекс Диск</small>
+    <section class="downloads">
+      <div class="downloads-head" id="downloads-head" hidden>
+        <h1 class="downloads-title title-page">Загрузки</h1>
+        <button class="downloads-add btn btn--primary btn--icon btn--circle" id="flow-start-add" type="button" data-action="start-flow" aria-label="Новая загрузка" title="Новая загрузка">${icon('plus')}</button>
       </div>
-      <button class="btn btn--primary" id="flow-start" type="button" data-action="start-flow">${icon('transfer')}Скачать</button>
-      <details class="drive-menu"><summary aria-label="Действия с диском" title="Действия с диском">•••</summary>
-        <div class="drive-pop"><button type="button" data-action="exit">Выйти из аккаунта</button></div>
-      </details>
-    </section>
-    <div id="job-list" aria-label="Загрузки"></div>
-    <section id="cell-now" class="cell cell--now" data-mode="idle" aria-labelledby="now-title"></section>`;
+      <section class="home-empty empty-state" id="home-empty" hidden>
+        <button class="home-start btn btn--primary btn--lg btn--pill" id="flow-start" type="button" data-action="start-flow">${icon('plus')}Новая загрузка</button>
+      </section>
+      <div id="job-list" class="surface-card" aria-label="Загрузки"></div>
+      <section id="cell-now" class="cell cell--now" data-mode="idle" aria-labelledby="now-title"></section>
+    </section>`;
 }
 
 function emptyMarkup() {
   return `
-    <section class="plus-cell">
+    <section class="plus-cell empty-state">
       <button class="plus-tile" type="button" data-action="connect" aria-label="Подключить диск">
         <span class="plus-icon" aria-hidden="true">${icon('plus')}</span>
         <span class="plus-title">Подключить диск</span>
@@ -2483,8 +2489,6 @@ function render() {
     resetFlowDraft();
   }
   const mode = account ? 'app' : 'empty';
-  const add = $('#add-drive');
-  if (add) add.hidden = !account;
   if (homeMode !== mode) {
     homeMode = mode;
     const view = $('#home-view');
@@ -2499,21 +2503,40 @@ function render() {
     renderAccount();
     if (focusStartAfterRender) {
       focusStartAfterRender = false;
-      const button = $('#flow-start');
+      const button = visibleStartButton();
       if (button) button.focus({ preventScroll: true });
     }
   }
 }
 
+function visibleStartButton() {
+  const add = $('#flow-start-add');
+  if (add && add.getClientRects().length) return add;
+  return $('#flow-start');
+}
+
 function renderNow() {
   const cell = $('#cell-now');
   const jobs = accountJobs();
-  renderJobList(jobs.filter(job => ACTIVE_STATUSES.includes(job.status) ||
-    PAUSED_STATUSES.includes(job.status) || (job.status === 'done' && !dismissedJobs.has(job.id))));
+  const visible = jobs.filter(job => ACTIVE_STATUSES.includes(job.status) ||
+    PAUSED_STATUSES.includes(job.status) || (job.status === 'done' && !dismissedJobs.has(job.id)));
+  renderJobList(visible);
+  const head = $('#downloads-head');
+  const empty = $('#home-empty');
+  const list = $('#job-list');
+  if (head) head.hidden = visible.length === 0;
+  if (empty) empty.hidden = visible.length > 0;
+  if (list) list.hidden = visible.length === 0;
   const needsAuth = currentAccount()?.status === 'needs-auth';
   const unknown = jobs.find(job => !KNOWN_JOB_STATUSES.has(job.status));
-  cell.hidden = !needsAuth && !unknown;
-  if (cell.hidden) { cell.dataset.key = ''; return; }
+  if (cell) cell.hidden = !needsAuth && !unknown;
+  if (!cell) return;
+  if (cell.hidden) {
+    cell.dataset.key = '';
+    if (empty) empty.hidden = visible.length > 0;
+    return;
+  }
+  if (empty) empty.hidden = true;
   const key = needsAuth ? 'auth' : 'unknown';
   if (cell.dataset.key === key) return;
   cell.dataset.key = key;
@@ -2856,7 +2879,7 @@ function openFlowStart(trigger) {
     });
     return;
   }
-  flowOpener = trigger instanceof HTMLElement ? trigger : $('#flow-start');
+  flowOpener = trigger instanceof HTMLElement ? trigger : visibleStartButton();
 
   /* Новый вход: уже скачанные папки видны. Ответы проверки сбрасываем,
      назначение и выбор папок/файлов остаются в памяти страницы. */
@@ -4736,7 +4759,7 @@ function finishTransfer(dialog, sourcePaths, sourceFiles, destPath, facts, repla
     message: `${selectionLabel(sourcePaths, sourceFiles)} → ${displayPath(destPath)}${facts}`,
   });
   refreshAfterAction().catch(() => {}).then(() => {
-    const next = $('#job-list .task-head button') || $('#flow-start');
+    const next = $('#job-list .task-head button') || visibleStartButton();
     next?.focus({ preventScroll: true });
   });
 }
@@ -4807,7 +4830,7 @@ function finishFolderDialog() {
     flowFocusNow = false;
     return;
   }
-  const targetFocus = opener && opener.isConnected && opener.getClientRects().length ? opener : $('#flow-start');
+  const targetFocus = opener && opener.isConnected && opener.getClientRects().length ? opener : visibleStartButton();
   if (targetFocus && targetFocus.isConnected && targetFocus.getClientRects().length) focusSoon(targetFocus);
 }
 
@@ -5317,12 +5340,6 @@ async function loadMoreJobFiles(id, trigger) {
 
 /* --- events --------------------------------------------------------------- */
 
-$('#add-drive').addEventListener('click', () => { location.hash = '#/setup'; });
-$('#home-view').addEventListener('change', event => {
-  if (event.target.id !== 'drive-picker') return;
-  activateAccount(event.target.value);
-  render();
-});
 $('#home-view').addEventListener('click', async (event) => {
   const trigger = event.target.closest('button[data-action]');
   if (!trigger) return;
@@ -5424,20 +5441,22 @@ $('#home-view').addEventListener('click', async (event) => {
 });
 
 /* Панель аккаунта: чип — единственный вход, Esc и «Закрыть» возвращают
-   фокус на него. Выход из аккаунта живёт только в меню «•••» на главном,
-   в панели — проверка доступа и места. */
-document.addEventListener('click', (event) => {
-  const menu = document.querySelector('.drive-menu[open]');
-  if (menu && !menu.contains(event.target)) menu.open = false;
-});
-document.addEventListener('keydown', (event) => {
-  const menu = document.querySelector('.drive-menu[open]');
-  if (event.key === 'Escape' && menu) {
-    menu.open = false;
-    menu.querySelector('summary').focus();
+   фокус на него. Выход из аккаунта — крестик в чипе и подтверждение. */
+$('#add-account')?.addEventListener('click', () => { location.hash = '#/setup'; });
+$('#settings-button')?.addEventListener('click', () => openAccountPanel());
+$('#account-switcher')?.addEventListener('click', (event) => {
+  const action = event.target.closest ? event.target.closest('[data-account-action]') : null;
+  if (!action) return;
+  const id = action.dataset.id || '';
+  if (!id) return;
+  if (action.dataset.accountAction === 'exit') {
+    if (selectedAccountID !== id) { activateAccount(id); render(); }
+    openExitDialog();
+    return;
   }
+  activateAccount(id);
+  render();
 });
-$('#account-chip')?.addEventListener('click', () => openAccountPanel());
 $('#account-probe')?.addEventListener('click', () => probeAccount($('#account-probe')));
 /* Проверка места в ячейке «Свободно на Umbrel»: probe обновляет занятое на
    Диске, loadData внутри него — свободное на сервере (/api/system). */
@@ -5473,7 +5492,7 @@ $('#setup-body').addEventListener('keydown', (event) => {
   if (!target || target.tagName !== 'INPUT' || target.disabled) return;
   event.preventDefault();
   if (wizard.method === 'yandex') {
-    if (document.getElementById('yandex-setup-save')) saveYandexSetup();
+    if (!yandexAuth.available) saveYandexSetup();
     else startYandexDevice();
   } else onSetupNext();
 });
@@ -5496,6 +5515,13 @@ $('#setup-body').addEventListener('click', (event) => {
   if (event.target.closest('#yandex-cancel')) { cancelYandexAttempt(); return; }
   if (event.target.closest('#copy-device-code')) {
     copyText(yandexAuth.userCode).then(() => setYandexLive('Код скопирован.'), () => setYandexLive('Выделите код и скопируйте вручную.'));
+    return;
+  }
+  if (event.target.closest('#copy-client-scope')) {
+    copyText('cloud_api:disk.read').then(
+      () => setupStatus('Доступ скопирован.'),
+      () => setupStatus('Скопируйте cloud_api:disk.read вручную.')
+    );
     return;
   }
   if (event.target.closest('#f-pass-toggle')) { togglePassword(); }
@@ -5544,8 +5570,13 @@ function resumeAfterDialog() {
 
 function finishExitDialog() {
   resumeAfterDialog();
-  const menuTrigger = document.querySelector('.drive-menu summary');
-  if (menuTrigger) focusSoon(menuTrigger);
+  const target = [
+    $('#settings-button'),
+    document.querySelector('.account-pill.is-active .account-exit'),
+    document.querySelector('.account-pill.is-active .account-select'),
+    document.querySelector('.plus-tile'),
+  ].find((element) => element && element.getClientRects().length > 0);
+  if (target) focusSoon(target);
 }
 
 /* Модальный диалог сам удерживает фокус, но Chrome делает остановку на body

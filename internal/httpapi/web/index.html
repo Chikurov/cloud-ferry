@@ -62,14 +62,10 @@
       </span>
       <span>Cloud Ferry</span>
     </div>
-    <div class="setup-lang" role="group" aria-label="Язык интерфейса">
-      <button class="btn btn--quiet btn--sm" type="button" data-lang-value="ru" aria-pressed="true">Русский</button>
-      <button class="btn btn--quiet btn--sm" type="button" data-lang-value="en" aria-pressed="false">English</button>
-    </div>
 
-    <div class="setup-card">
+    <div class="setup-card surface-card">
       <div id="setup-body"></div>
-      <p class="setup-hint" id="setup-error" role="alert"></p>
+      <p class="setup-hint alert alert--inline alert--error" id="setup-error" role="alert"></p>
       <div class="setup-actions" id="setup-actions">
         <button class="btn btn--secondary" id="setup-back" type="button">Отмена</button>
         <p class="setup-status" id="setup-status" role="status" aria-live="polite"></p>
@@ -80,21 +76,21 @@
 
   <div id="app-view" class="shell" hidden>
     <header class="shell-head">
-      <a class="brand" href="#/">
+      <a class="brand" href="#/" aria-label="Cloud Ferry">
         <span class="logo" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7.2 18a4.2 4.2 0 0 1-.4-8.38A5.6 5.6 0 0 1 17.6 10.6 3.7 3.7 0 0 1 17 18H7.2Z"/></svg>
         </span>
         <h1 class="brand-name">Cloud Ferry</h1>
       </a>
       <div class="shell-actions">
-        <button class="btn btn--quiet btn--icon" id="add-drive" type="button" title="Подключить диск" aria-label="Подключить диск" hidden><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
-
         <span id="offline-dot" class="offline-dot" title="Нет связи с сервером" hidden><span class="sr-only">Нет связи с сервером</span></span>
-        <div class="account" id="account-wrap" hidden>
-          <button class="account-chip" id="account-chip" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="account-dialog">
-            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 7h8m4 0h4M4 17h3m4 0h9"/><circle cx="14" cy="7" r="2.5"/><circle cx="9" cy="17" r="2.5"/></svg><span class="sr-only">Настройки</span>
-          </button>
-        </div>
+        <button class="account-add btn btn--outline btn--icon btn--circle" id="add-account" type="button" aria-label="Подключить ещё аккаунт" title="Подключить ещё аккаунт" hidden>
+          <svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M12 6v12M6 12h12"/></svg>
+        </button>
+        <div id="account-switcher" class="account-switcher" role="group" aria-label="Подключённые аккаунты" hidden></div>
+        <button class="settings-button btn btn--outline btn--icon btn--circle" id="settings-button" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="account-dialog" aria-label="Настройки" title="Настройки" hidden>
+          <svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.86 2.86-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V21h-4v-.08A1.7 1.7 0 0 0 9 19.36a1.7 1.7 0 0 0-1.88.34l-.06.06-2.86-2.86.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3v-4h.08A1.7 1.7 0 0 0 4.64 9a1.7 1.7 0 0 0-.34-1.88l-.06-.06L7.1 4.2l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1.03-1.56V3h4v.08A1.7 1.7 0 0 0 15 4.64a1.7 1.7 0 0 0 1.88-.34l.06-.06 2.86 2.86-.06.06A1.7 1.7 0 0 0 19.4 9a1.7 1.7 0 0 0 1.56 1.03H21v4h-.08A1.7 1.7 0 0 0 19.4 15Z"/></svg>
+        </button>
       </div>
     </header>
 
@@ -111,7 +107,7 @@
        строки flex-каркаса, прокручивается только тело (flow v3). -->
   <dialog id="folder-dialog" class="modal modal--flow" aria-labelledby="flow-title">
     <div class="flow-head" id="flow-head">
-      <h2 class="modal-title" id="flow-title" tabindex="-1">Новое скачивание</h2>
+      <h2 class="modal-title title-modal" id="flow-title" tabindex="-1">Новое скачивание</h2>
       <button class="btn btn--ghost btn--icon flow-close" type="button" data-dialog-close aria-label="Закрыть">
         <svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m6.5 6.5 11 11m0-11-11 11"/></svg>
       </button>
@@ -134,7 +130,7 @@
           </button>
         </div>
         <form class="folder-create" id="folder-create-panel" novalidate hidden>
-          <div class="folder-create-field">
+          <div class="control folder-create-field">
             <input id="folder-new-name" name="folderName" type="text" placeholder="Название папки" aria-label="Название папки" autocomplete="off" spellcheck="false" autocapitalize="none" maxlength="255">
           </div>
           <div class="folder-create-actions">
@@ -167,7 +163,7 @@
 
       <section class="flow-step" id="flow-step-3" data-flow-step="3" aria-labelledby="flow-title" hidden>
         <div class="review-body" id="review-body"></div>
-        <p class="form-error flow-inline-error" id="review-error" role="alert" tabindex="-1" hidden></p>
+        <p class="alert alert--error flow-inline-error" id="review-error" role="alert" tabindex="-1" hidden></p>
       </section>
     </div>
 
@@ -188,10 +184,10 @@
 
   <dialog id="exit-dialog" class="modal modal--confirm" aria-labelledby="exit-title" aria-describedby="exit-text">
     <div class="modal-head">
-      <h2 class="modal-title" id="exit-title" tabindex="-1">Выйти из аккаунта?</h2>
+      <h2 class="modal-title title-modal" id="exit-title" tabindex="-1">Выйти из аккаунта?</h2>
     </div>
     <p class="modal-text" id="exit-text">Активное скачивание остановится.</p>
-    <p class="form-error modal-error" id="exit-error" role="alert" hidden></p>
+    <p class="alert alert--error modal-error" id="exit-error" role="alert" hidden></p>
     <div class="modal-actions modal-actions--end">
       <button class="btn btn--secondary" type="button" data-dialog-close>Остаться</button>
       <button class="btn btn--danger" type="button" id="exit-confirm">Выйти</button>
@@ -205,7 +201,7 @@
   <dialog id="account-dialog" class="modal modal--account" role="dialog" aria-modal="true" aria-labelledby="account-title">
     <div class="modal-head">
       <div class="modal-heading">
-        <h2 class="modal-title" id="account-title" tabindex="-1">Настройки</h2>
+        <h2 class="modal-title title-modal" id="account-title" tabindex="-1">Настройки</h2>
       </div>
       <button class="btn btn--ghost btn--icon" type="button" data-dialog-close aria-label="Закрыть">
         <svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m6.5 6.5 11 11m0-11-11 11"/></svg>
@@ -215,11 +211,11 @@
     <div class="account-body">
       <dl class="account-facts">
         <div class="account-fact">
-          <dt>Логин</dt>
+          <dt class="label-meta">Логин</dt>
           <dd id="account-login">—</dd>
         </div>
         <div class="account-fact">
-          <dt>Доступ</dt>
+          <dt class="label-meta">Доступ</dt>
           <dd class="account-access">
             <span id="account-status"></span>
             <button class="btn btn--link" type="button" id="account-probe" hidden>Проверить</button>
@@ -230,7 +226,7 @@
 
       <section class="account-meter" aria-labelledby="account-disk-title">
         <div class="account-meter-head">
-          <h3 class="account-meter-title" id="account-disk-title">Занято на Яндекс Диске</h3>
+          <h3 class="account-meter-title title-section" id="account-disk-title">Занято на Яндекс Диске</h3>
           <span class="account-meter-value" id="account-disk-value">—</span>
         </div>
         <span class="meter-bar" aria-hidden="true"><i id="account-disk-bar"></i></span>
@@ -239,7 +235,7 @@
 
       <section class="account-server" aria-labelledby="account-server-title">
         <div class="account-server-head">
-          <h3 class="account-server-title" id="account-server-title">Свободно на Umbrel</h3>
+          <h3 class="account-server-title title-section" id="account-server-title">Свободно на Umbrel</h3>
           <span class="account-server-value" id="account-server-value">—</span>
         </div>
         <div class="account-server-foot">
@@ -250,21 +246,23 @@
 
       <p class="account-probe-result" id="account-probe-result" role="status" aria-live="polite" hidden></p>
 
-      <section class="account-theme" aria-labelledby="account-theme-title">
-        <h3 class="account-theme-title" id="account-theme-title">Тема</h3>
-        <div class="theme-choice" role="group" aria-label="Тема оформления">
-          <button class="theme-choice-option js-theme-set" type="button" data-theme-value="light" aria-pressed="false">Светлая</button>
-          <button class="theme-choice-option js-theme-set" type="button" data-theme-value="dark" aria-pressed="false">Тёмная</button>
-        </div>
-      </section>
+      <div class="account-preferences">
+        <section class="account-theme" aria-labelledby="account-theme-title">
+          <h3 class="account-theme-title title-section" id="account-theme-title">Тема</h3>
+          <div class="segmented segmented--compact" role="group" aria-label="Тема оформления">
+            <button class="segmented-option js-theme-set" type="button" data-theme-value="light" aria-pressed="false">Светлая</button>
+            <button class="segmented-option js-theme-set" type="button" data-theme-value="dark" aria-pressed="false">Тёмная</button>
+          </div>
+        </section>
 
-      <section class="account-theme" aria-labelledby="account-language-title">
-        <h3 class="account-theme-title" id="account-language-title">Язык</h3>
-        <div class="theme-choice" role="group" aria-label="Язык интерфейса">
-          <button class="theme-choice-option" type="button" data-lang-value="ru" aria-pressed="true">Русский</button>
-          <button class="theme-choice-option" type="button" data-lang-value="en" aria-pressed="false">English</button>
-        </div>
-      </section>
+        <section class="account-theme" aria-labelledby="account-language-title">
+          <h3 class="account-theme-title title-section" id="account-language-title">Язык</h3>
+          <div class="segmented segmented--compact" role="group" aria-label="Язык интерфейса">
+            <button class="segmented-option" type="button" data-lang-value="ru" aria-pressed="true">Русский</button>
+            <button class="segmented-option" type="button" data-lang-value="en" aria-pressed="false">English</button>
+          </div>
+        </section>
+      </div>
     </div>
   </dialog>
 

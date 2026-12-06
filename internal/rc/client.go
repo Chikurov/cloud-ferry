@@ -88,7 +88,10 @@ func (c *Client) call(ctx context.Context, method string, in, out any, payloadEr
 		return fmt.Errorf("%w: %s", ErrMethodNotAllowed, method)
 	}
 
-	var body io.Reader = http.NoBody
+	// rclone treats an empty body with an application/json content type as a
+	// malformed JSON document ("failed to read input JSON: EOF"). Methods without
+	// parameters still need an empty object.
+	var body io.Reader = bytes.NewReader([]byte("{}"))
 	if in != nil {
 		payload, err := json.Marshal(in)
 		if err != nil {
