@@ -1727,7 +1727,7 @@ function renderAccountSwitcher(switcher, activeAccount) {
       const label = accountLogin(account) || name;
       return `<div class="account-pill${active ? ' is-active' : ''}" data-account-id="${escapeHtml(account.id)}">
         <button class="account-select" type="button" data-account-action="switch" data-id="${escapeHtml(account.id)}" aria-label="${escapeHtml(label)}" data-i18n-skip aria-pressed="${active ? 'true' : 'false'}"><span class="account-avatar" aria-hidden="true" data-i18n-skip>${escapeHtml(accountInitials(account))}</span><span class="account-name" data-i18n-skip>${escapeHtml(label)}</span></button>
-        <details class="account-menu"><summary aria-label="Меню аккаунта" title="Меню аккаунта">⋮</summary><div class="account-pop menu"><button class="menu-item menu-item--danger menu-item--compact" type="button" data-account-action="exit" data-id="${escapeHtml(account.id)}">Отключить</button></div></details>
+        <button class="account-exit" type="button" data-account-action="exit" data-id="${escapeHtml(account.id)}" aria-label="Выйти из аккаунта" title="Выйти из аккаунта">${icon('close')}</button>
       </div>`;
     }).join('');
     switcher._signature = signature;
@@ -5441,29 +5441,12 @@ $('#home-view').addEventListener('click', async (event) => {
 });
 
 /* Панель аккаунта: чип — единственный вход, Esc и «Закрыть» возвращают
-   фокус на него. Выход из аккаунта живёт только в меню «•••» на главном,
-   в панели — проверка доступа и места. */
-document.addEventListener('click', (event) => {
-  for (const menu of document.querySelectorAll('.account-menu[open]')) {
-    if (!menu.contains(event.target)) menu.open = false;
-  }
-});
-document.addEventListener('keydown', (event) => {
-  const menus = document.querySelectorAll('.account-menu[open]');
-  if (event.key === 'Escape' && menus.length) {
-    for (const menu of menus) {
-      menu.open = false;
-      menu.querySelector('summary')?.focus();
-    }
-  }
-});
+   фокус на него. Выход из аккаунта — крестик в чипе и подтверждение. */
 $('#add-account')?.addEventListener('click', () => { location.hash = '#/setup'; });
 $('#settings-button')?.addEventListener('click', () => openAccountPanel());
 $('#account-switcher')?.addEventListener('click', (event) => {
   const action = event.target.closest ? event.target.closest('[data-account-action]') : null;
   if (!action) return;
-  const menu = action.closest('details');
-  if (menu) menu.open = false;
   const id = action.dataset.id || '';
   if (!id) return;
   if (action.dataset.accountAction === 'exit') {
@@ -5589,7 +5572,7 @@ function finishExitDialog() {
   resumeAfterDialog();
   const target = [
     $('#settings-button'),
-    document.querySelector('.account-pill.is-active .account-menu summary'),
+    document.querySelector('.account-pill.is-active .account-exit'),
     document.querySelector('.account-pill.is-active .account-select'),
     document.querySelector('.plus-tile'),
   ].find((element) => element && element.getClientRects().length > 0);

@@ -35,6 +35,7 @@ function methodSwitch() {
 function loginFields() {
   return `
     <form class="setup-form" id="setup-form" novalidate autocomplete="on">
+      <p class="webdav-help"><span>Нужна подписка Яндекс 360</span><span aria-hidden="true">·</span><a href="https://id.yandex.ru/security/app-passwords" target="_blank" rel="noreferrer">Создать пароль ↗</a></p>
       <div class="control">
         <label class="control-label" for="f-user">Логин</label>
         <input id="f-user" name="username" type="text" autocomplete="username" inputmode="text" spellcheck="false" autocapitalize="none" autocorrect="off" placeholder="Без @yandex.ru" value="${setupFieldValue('user')}">
@@ -46,7 +47,6 @@ function loginFields() {
           <button class="field-action" type="button" id="f-pass-toggle" aria-label="Показать пароль" aria-pressed="false" title="Показать пароль">${icon('eye')}</button>
         </div>
       </div>
-      <p class="webdav-help"><span>Нужна подписка Яндекс 360</span><span aria-hidden="true">·</span><a href="https://id.yandex.ru/security/app-passwords" target="_blank" rel="noreferrer">Создать пароль ↗</a></p>
       <button class="sr-only" type="submit" tabindex="-1" aria-hidden="true">Подключиться</button>
     </form>`;
 }

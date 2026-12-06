@@ -1377,52 +1377,6 @@ ul, dl, dd { margin: 0; padding: 0; }
   box-shadow: 0 0 0 3px var(--amber-tint);
 }
 
-.menu {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
-  z-index: 40;
-  display: grid;
-  gap: 4px;
-  width: 300px;
-  max-width: calc(100vw - 24px);
-  padding: 8px;
-  border: 1px solid var(--hairline);
-  border-radius: var(--r-lg);
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-raised);
-}
-.menu-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  height: 40px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: var(--r-sm);
-  background: transparent;
-  color: var(--ink);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  text-align: left;
-  cursor: pointer;
-}
-.menu-item:hover { background: var(--surface-sunken); }
-.menu-item[aria-busy="true"] { color: var(--muted); cursor: progress; }
-.menu-item[aria-busy="true"]::after {
-  content: "";
-  flex: none;
-  width: 14px;
-  height: 14px;
-  margin-left: auto;
-  border: 2px solid currentColor;
-  border-top-color: transparent;
-  border-radius: 50%;
-  animation: spin .7s linear infinite;
-}
-.menu-item--danger { color: var(--err); }
-.menu-item--danger:hover { background: var(--err-tint); }
 
 /* ── 6. Dashboard and empty state ───────────────────────────────────────── */
 
@@ -2789,7 +2743,7 @@ input:focus, select:focus, textarea:focus {
 .toast {
   display: grid;
   grid-template-columns: 24px minmax(0, 1fr) auto;
-  align-items: start;
+  align-items: center;
   gap: 12px;
   padding: 12px;
   border: 1px solid var(--hairline);
@@ -2808,7 +2762,6 @@ input:focus, select:focus, textarea:focus {
   place-items: center;
   width: 24px;
   height: 24px;
-  margin-top: 1px;
   border-radius: 50%;
   background: var(--surface-sunken);
   color: var(--ink-soft);
@@ -2840,7 +2793,6 @@ input:focus, select:focus, textarea:focus {
 /* ── 17. Focus and busy states ──────────────────────────────────────────── */
 
 .btn:focus-visible,
-.menu-item:focus-visible,
 .token-help-toggle:focus-visible,
 .field-action:focus-visible,
 .brand:focus-visible,
@@ -2856,7 +2808,7 @@ input:focus, select:focus, textarea:focus {
   outline-offset: 4px;
   border-radius: var(--r-xs);
 }
-.btn--danger:focus-visible, .menu-item--danger:focus-visible { outline-color: var(--err); }
+.btn--danger:focus-visible { outline-color: var(--err); }
 .btn[aria-busy="true"],
 .btn[aria-busy="true"]:disabled {
   color: transparent;
@@ -2888,13 +2840,11 @@ body:has(dialog[open]) { overflow: hidden; }
   .btn--sm,
   .btn--icon,
   .btn--link,
-  .toast-close,
-  .menu-item { min-height: 44px; }
+  .toast-close { min-height: 44px; }
   .btn--sm { height: 44px; }
   .btn--icon { width: 44px; min-width: 44px; height: 44px; }
   .btn--link { padding: 0 4px; }
   .toast-close { width: 44px; height: 44px; }
-  .menu-item { height: 44px; }
   .folder-expand { min-width: 44px; min-height: 44px; }
   .folder-files-toggle { min-width: 44px; min-height: 44px; }
 }
@@ -4452,34 +4402,24 @@ body:has(dialog[open]) { overflow: hidden; }
   font-weight: 650;
   line-height: 1;
 }
-.account-menu { position: static; flex: none; }
-.account-menu summary {
+.account-exit {
+  flex: none;
   display: grid;
   place-items: center;
-  width: 25px;
+  width: 32px;
   height: 32px;
-  padding: 0 0 3px;
+  padding: 0;
+  border: 1px solid var(--hairline);
   border-radius: 50%;
+  background: transparent;
   color: var(--muted);
   cursor: pointer;
-  font-size: 16px;
-  line-height: 1;
-  list-style: none;
 }
-.account-menu summary::-webkit-details-marker { display: none; }
-.account-menu[open] summary, .account-menu summary:hover { background: var(--surface-sunken); }
-.account-pop {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
-  gap: 0;
-  width: max-content;
-  min-width: 140px;
-  max-width: 220px;
-  padding: 3px;
-}
+.account-exit:hover { border-color: var(--border-control-hover); background: var(--surface-sunken); color: var(--ink); }
+.account-exit:focus-visible { border-color: var(--focus); }
+.account-exit .icon { width: 14px; height: 14px; }
 .settings-button { flex: none; }
-.account-select:focus-visible, .account-menu summary:focus-visible, .downloads-add:focus-visible, .home-start:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.account-select:focus-visible, .account-exit:focus-visible, .downloads-add:focus-visible, .home-start:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 /* ── Dashboard: downloads list and empty action ─────────────────────────── */
 .downloads { width: min(560px, 100%); margin: 34px auto 0; }
@@ -4570,7 +4510,7 @@ body:has(dialog[open]) { overflow: hidden; }
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  margin: 12px 0 0;
+  margin: 0 0 2px;
   color: var(--muted);
   font-size: 11px;
   line-height: 1.4;
@@ -4743,20 +4683,6 @@ body:has(dialog[open]) { overflow: hidden; }
 /* Shared surface/menu/empty-state hooks. */
 .surface-card { border: 1px solid var(--hairline); border-radius: var(--r-cell); }
 .empty-state { display: flex; align-items: center; justify-content: center; }
-.menu-item--compact {
-  width: 100%;
-  min-height: 32px;
-  padding: 5px 10px;
-  border-radius: 6px;
-  font-size: 12px;
-  line-height: 18px;
-  white-space: nowrap;
-  height: auto;
-}
-.menu-item--compact.menu-item--danger { color: var(--err); }
-@media (pointer: coarse) {
-  .menu-item--compact { min-height: 44px; }
-}
 
 @media (pointer: coarse) {
   .segmented-option { min-height: 44px; }
@@ -4767,7 +4693,6 @@ body:has(dialog[open]) { overflow: hidden; }
 @media (pointer: coarse) {
   .segmented--compact .segmented-option { min-height: 44px; }
   .account-pill { height: 44px; }
-  .account-menu summary { width: 44px; height: 44px; }
 }
 @media (max-width: 560px) {
   .account-name { max-width: 48px; }
@@ -4775,6 +4700,10 @@ body:has(dialog[open]) { overflow: hidden; }
 
 @media (max-width: 420px) {
   .account-name { display: none; }
+}
+
+@media (pointer: coarse) {
+  .account-exit { width: 44px; height: 44px; }
 }
 
 </style>
@@ -5286,6 +5215,7 @@ function methodSwitch() {
 function loginFields() {
   return `
     <form class="setup-form" id="setup-form" novalidate autocomplete="on">
+      <p class="webdav-help"><span>Нужна подписка Яндекс 360</span><span aria-hidden="true">·</span><a href="https://id.yandex.ru/security/app-passwords" target="_blank" rel="noreferrer">Создать пароль ↗</a></p>
       <div class="control">
         <label class="control-label" for="f-user">Логин</label>
         <input id="f-user" name="username" type="text" autocomplete="username" inputmode="text" spellcheck="false" autocapitalize="none" autocorrect="off" placeholder="Без @yandex.ru" value="${setupFieldValue('user')}">
@@ -5297,7 +5227,6 @@ function loginFields() {
           <button class="field-action" type="button" id="f-pass-toggle" aria-label="Показать пароль" aria-pressed="false" title="Показать пароль">${icon('eye')}</button>
         </div>
       </div>
-      <p class="webdav-help"><span>Нужна подписка Яндекс 360</span><span aria-hidden="true">·</span><a href="https://id.yandex.ru/security/app-passwords" target="_blank" rel="noreferrer">Создать пароль ↗</a></p>
       <button class="sr-only" type="submit" tabindex="-1" aria-hidden="true">Подключиться</button>
     </form>`;
 }
@@ -7316,7 +7245,7 @@ function renderAccountSwitcher(switcher, activeAccount) {
       const label = accountLogin(account) || name;
       return `<div class="account-pill${active ? ' is-active' : ''}" data-account-id="${escapeHtml(account.id)}">
         <button class="account-select" type="button" data-account-action="switch" data-id="${escapeHtml(account.id)}" aria-label="${escapeHtml(label)}" data-i18n-skip aria-pressed="${active ? 'true' : 'false'}"><span class="account-avatar" aria-hidden="true" data-i18n-skip>${escapeHtml(accountInitials(account))}</span><span class="account-name" data-i18n-skip>${escapeHtml(label)}</span></button>
-        <details class="account-menu"><summary aria-label="Меню аккаунта" title="Меню аккаунта">⋮</summary><div class="account-pop menu"><button class="menu-item menu-item--danger menu-item--compact" type="button" data-account-action="exit" data-id="${escapeHtml(account.id)}">Отключить</button></div></details>
+        <button class="account-exit" type="button" data-account-action="exit" data-id="${escapeHtml(account.id)}" aria-label="Выйти из аккаунта" title="Выйти из аккаунта">${icon('close')}</button>
       </div>`;
     }).join('');
     switcher._signature = signature;
@@ -11030,29 +10959,12 @@ $('#home-view').addEventListener('click', async (event) => {
 });
 
 /* Панель аккаунта: чип — единственный вход, Esc и «Закрыть» возвращают
-   фокус на него. Выход из аккаунта живёт только в меню «•••» на главном,
-   в панели — проверка доступа и места. */
-document.addEventListener('click', (event) => {
-  for (const menu of document.querySelectorAll('.account-menu[open]')) {
-    if (!menu.contains(event.target)) menu.open = false;
-  }
-});
-document.addEventListener('keydown', (event) => {
-  const menus = document.querySelectorAll('.account-menu[open]');
-  if (event.key === 'Escape' && menus.length) {
-    for (const menu of menus) {
-      menu.open = false;
-      menu.querySelector('summary')?.focus();
-    }
-  }
-});
+   фокус на него. Выход из аккаунта — крестик в чипе и подтверждение. */
 $('#add-account')?.addEventListener('click', () => { location.hash = '#/setup'; });
 $('#settings-button')?.addEventListener('click', () => openAccountPanel());
 $('#account-switcher')?.addEventListener('click', (event) => {
   const action = event.target.closest ? event.target.closest('[data-account-action]') : null;
   if (!action) return;
-  const menu = action.closest('details');
-  if (menu) menu.open = false;
   const id = action.dataset.id || '';
   if (!id) return;
   if (action.dataset.accountAction === 'exit') {
@@ -11178,7 +11090,7 @@ function finishExitDialog() {
   resumeAfterDialog();
   const target = [
     $('#settings-button'),
-    document.querySelector('.account-pill.is-active .account-menu summary'),
+    document.querySelector('.account-pill.is-active .account-exit'),
     document.querySelector('.account-pill.is-active .account-select'),
     document.querySelector('.plus-tile'),
   ].find((element) => element && element.getClientRects().length > 0);
