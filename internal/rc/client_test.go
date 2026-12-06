@@ -139,6 +139,25 @@ func TestPing(t *testing.T) {
 	}
 }
 
+func TestCallSendsEmptyJSONObjectWhenNoInput(t *testing.T) {
+	var gotBody string
+	socket := fakeServer(t, func(w http.ResponseWriter, r *http.Request) {
+		buf := make([]byte, r.ContentLength)
+		_, _ = r.Body.Read(buf)
+		gotBody = string(buf)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"version":"v1.76.0"}`))
+	})
+
+	client := NewClient(socket, "", "")
+	if err := client.Call(context.Background(), "core/version", nil, nil); err != nil {
+		t.Fatalf("call: %v", err)
+	}
+	if gotBody != `{}` {
+		t.Fatalf("body = %q, want {}", gotBody)
+	}
+}
+
 func TestUnreachableSocketIsNotAPIError(t *testing.T) {
 	client := NewClient(filepath.Join(t.TempDir(), "missing.sock"), "", "")
 	err := client.Call(context.Background(), "core/version", nil, nil)
